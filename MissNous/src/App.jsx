@@ -37,7 +37,7 @@ const getPageFromPath = () => {
   if (path === '/blog' || path === '/blogs' || path.startsWith('/blog/') || path.startsWith('/blogs/')) return 'blog';
   if (path === '/locations') return 'locations';
   if (path.startsWith('/locations/')) return 'location-city';
-  if (
+  if ( 
     path === '/product-detail' ||
     path.startsWith('/product/') ||
     path.startsWith('/product-detail') ||
