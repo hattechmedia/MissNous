@@ -39,7 +39,7 @@ const getPageFromPath = () => {
   if (path.startsWith('/locations/')) return 'location-city';
   if ( 
     path === '/product-detail' ||
-    path.startsWith('/product/') ||
+    path.startsWith('/product/') ||         
     path.startsWith('/product-detail') ||
     path.includes('strawberry') ||
     path.includes('pineapple') ||
