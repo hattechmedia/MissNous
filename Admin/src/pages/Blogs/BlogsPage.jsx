@@ -20,10 +20,15 @@ import {
   FolderPlus,
   Layers,
   ExternalLink,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Globe,
+  EyeOff,
+  Megaphone,
+  ArrowRight
 } from 'lucide-react';
 import RichEditor from '../../components/RichEditor';
 import { compressImage } from '../../utils/imageCompressor';
+import { cleanBlogHtml } from '../../utils/blogHtmlCleaner';
 import DOMPurify from 'dompurify';
 import api from '../../services/api';
 
@@ -80,7 +85,14 @@ export default function BlogsPage({
     status: 'Published',
     metaTitle: '',
     metaDescription: '',
-    keywords: ''
+    keywords: '',
+    robots: 'index, follow',
+    ctaEnabled: true,
+    ctaBadge: 'Miss Nous Wellness',
+    ctaTitle: 'Experience Pure Botanical Intimate Care',
+    ctaDescription: 'Explore our organic, pH 4.5 balanced water-based lubricants crafted for gentle comfort.',
+    ctaButtonText: 'Shop Miss Nous',
+    ctaButtonLink: '/shop/'
   });
 
   const [newTagInput, setNewTagInput] = useState('');
@@ -118,7 +130,14 @@ export default function BlogsPage({
       status: 'Published',
       metaTitle: '',
       metaDescription: '',
-      keywords: ''
+      keywords: '',
+      robots: 'index, follow',
+      ctaEnabled: true,
+      ctaBadge: 'Miss Nous Wellness',
+      ctaTitle: 'Experience Pure Botanical Intimate Care',
+      ctaDescription: 'Explore our organic, pH 4.5 balanced water-based lubricants crafted for gentle comfort.',
+      ctaButtonText: 'Shop Miss Nous',
+      ctaButtonLink: '/shop/'
     });
     setViewMode('editor');
   };
@@ -149,7 +168,7 @@ export default function BlogsPage({
       title: blog.title || '',
       slug: blog.slug || '',
       excerpt: blog.excerpt || '',
-      content: blog.content || '',
+      content: blog.content ? cleanBlogHtml(blog.content) : '',
       coverImage: blog.coverImage || '/gpt-8.jpeg',
       coverImageAlt: blog.coverImageAlt || '',
       category: catName,
@@ -160,7 +179,14 @@ export default function BlogsPage({
       status: blog.status || 'Published',
       metaTitle: blog.metaTitle || '',
       metaDescription: blog.metaDescription || '',
-      keywords: blog.keywords || ''
+      keywords: blog.keywords || '',
+      robots: blog.robots || 'index, follow',
+      ctaEnabled: blog.ctaEnabled !== undefined ? Boolean(blog.ctaEnabled) : true,
+      ctaBadge: blog.ctaBadge !== undefined ? blog.ctaBadge : 'Miss Nous Wellness',
+      ctaTitle: blog.ctaTitle || '',
+      ctaDescription: blog.ctaDescription || '',
+      ctaButtonText: blog.ctaButtonText || '',
+      ctaButtonLink: blog.ctaButtonLink || '/shop/'
     });
     setViewMode('editor');
 
@@ -170,7 +196,7 @@ export default function BlogsPage({
       if (fullBlog && fullBlog.content) {
         setFormData(prev => ({
           ...prev,
-          content: fullBlog.content,
+          content: cleanBlogHtml(fullBlog.content),
           excerpt: fullBlog.excerpt !== undefined ? fullBlog.excerpt : prev.excerpt,
           coverImage: fullBlog.coverImage || prev.coverImage,
           coverImageAlt: fullBlog.coverImageAlt !== undefined ? fullBlog.coverImageAlt : prev.coverImageAlt,
@@ -181,7 +207,14 @@ export default function BlogsPage({
           status: fullBlog.status || prev.status,
           metaTitle: fullBlog.metaTitle || prev.metaTitle,
           metaDescription: fullBlog.metaDescription || prev.metaDescription,
-          keywords: fullBlog.keywords || prev.keywords
+          keywords: fullBlog.keywords || prev.keywords,
+          robots: fullBlog.robots || prev.robots,
+          ctaEnabled: fullBlog.ctaEnabled !== undefined ? Boolean(fullBlog.ctaEnabled) : prev.ctaEnabled,
+          ctaBadge: fullBlog.ctaBadge !== undefined ? fullBlog.ctaBadge : prev.ctaBadge,
+          ctaTitle: fullBlog.ctaTitle !== undefined ? fullBlog.ctaTitle : prev.ctaTitle,
+          ctaDescription: fullBlog.ctaDescription !== undefined ? fullBlog.ctaDescription : prev.ctaDescription,
+          ctaButtonText: fullBlog.ctaButtonText !== undefined ? fullBlog.ctaButtonText : prev.ctaButtonText,
+          ctaButtonLink: fullBlog.ctaButtonLink || prev.ctaButtonLink
         }));
       }
     } catch (err) {
@@ -313,20 +346,26 @@ export default function BlogsPage({
       showToast?.('Please enter an article title.');
       return;
     }
-    if (!formData.content.trim()) {
+    const cleanedContent = cleanBlogHtml(formData.content || '');
+    if (!cleanedContent.trim()) {
       showToast?.('Please enter article content.');
       return;
     }
+
+    const payload = {
+      ...formData,
+      content: cleanedContent
+    };
 
     setSaving(true);
     try {
       if (editingBlog) {
         await onUpdateBlog?.({
           _id: editingBlog._id || editingBlog.id,
-          ...formData
+          ...payload
         });
       } else {
-        await onAddBlog?.(formData);
+        await onAddBlog?.(payload);
       }
       setViewMode('list');
     } catch (err) {
@@ -362,9 +401,19 @@ export default function BlogsPage({
   //   1. PREVIEW MODAL
   // ────────────────────────────────────────────────────
   if (viewMode === 'preview' && previewBlog) {
+    const isNoIndex = (previewBlog.robots || '').toLowerCase().includes('noindex');
+    const showPreviewCta = previewBlog.ctaEnabled !== false;
+    const previewCtaBadge = previewBlog.ctaBadge || 'Miss Nous Wellness';
+    const previewCtaTitle = previewBlog.ctaTitle || 'Experience Pure Botanical Intimate Care';
+    const previewCtaDescription = previewBlog.ctaDescription || 'Explore our organic, pH 4.5 balanced water-based lubricants crafted for gentle comfort.';
+    const previewCtaButtonText = previewBlog.ctaButtonText || 'Shop Miss Nous';
+    const cleanedPreviewHtml = cleanBlogHtml(
+      Array.isArray(previewBlog.content) ? previewBlog.content.map(p => `<p>${p}</p>`).join('') : (previewBlog.content || '')
+    );
+
     return (
       <div className="space-y-6">
-        <div className="flex items-center justify-between pb-4 border-b border-[#F7D6DF]">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#F7D6DF]">
           <button
             onClick={() => setViewMode('list')}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-[#F7D6DF] text-[#2B2225] font-semibold text-xs hover:border-[#9E3F5C] hover:text-[#9E3F5C] transition-all cursor-pointer shadow-xs"
@@ -372,7 +421,15 @@ export default function BlogsPage({
             <ArrowLeft className="w-4 h-4" />
             Back to Articles List
           </button>
-          <span className="text-xs text-[#A09095] font-medium">Article Live Preview</span>
+          <div className="flex items-center gap-2.5">
+            <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${
+              isNoIndex ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
+            }`}>
+              {isNoIndex ? <EyeOff className="w-3 h-3" /> : <Globe className="w-3 h-3" />}
+              {previewBlog.robots || 'index, follow'}
+            </span>
+            <span className="text-xs text-[#A09095] font-medium">Article Live Preview</span>
+          </div>
         </div>
 
         <article className="max-w-4xl mx-auto bg-white rounded-3xl border border-[#F7D6DF] overflow-hidden shadow-luxury">
@@ -394,17 +451,44 @@ export default function BlogsPage({
             </div>
           </div>
 
-          <div className="p-6 sm:p-10 space-y-6">
+          <div className="p-6 sm:p-10 space-y-8">
             {previewBlog.excerpt && (
-              <p className="text-base sm:text-lg text-[#5A4B50] italic font-medium leading-relaxed border-l-4 border-[#D4AF6A] pl-4 py-1 bg-[#FDF2F5] rounded-r-xl">
+              <p className="text-lg sm:text-xl text-[#5A4B50] italic font-medium leading-relaxed border-l-4 border-[#D4AF6A] pl-5 py-2 bg-[#FDF2F5] rounded-r-xl">
                 {previewBlog.excerpt}
               </p>
             )}
 
             <div
-              className="prose prose-rose max-w-none text-[#2B2225] leading-relaxed"
-              dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(previewBlog.content) }}
+              className="blog-article-content"
+              dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(cleanedPreviewHtml) }}
             />
+
+            {showPreviewCta && (
+              <div className="mt-10 p-6 sm:p-8 rounded-3xl bg-gradient-to-br from-[#2B2225] via-[#3A252D] to-[#9E3F5C] text-white shadow-luxury border border-[#E8D3A5]/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+                <div className="space-y-2 max-w-xl">
+                  {previewCtaBadge && (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-[#E8D3A5]/40 text-[10px] font-bold uppercase tracking-widest text-[#E8D3A5]">
+                      <Sparkles className="w-3 h-3" />
+                      {previewCtaBadge}
+                    </span>
+                  )}
+                  <h3 className="text-xl sm:text-2xl font-bold text-[#FFF9F5] leading-snug">
+                    {previewCtaTitle}
+                  </h3>
+                  {previewCtaDescription && (
+                    <p className="text-sm text-[#F7D6DF] leading-relaxed">
+                      {previewCtaDescription}
+                    </p>
+                  )}
+                </div>
+                {previewCtaButtonText && (
+                  <span className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#FFF9F5] text-[#9E3F5C] text-xs sm:text-sm font-bold shadow-md whitespace-nowrap">
+                    {previewCtaButtonText}
+                    <ArrowRight className="w-4 h-4" />
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </article>
       </div>
@@ -437,7 +521,37 @@ export default function BlogsPage({
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Quick Index / Noindex Selector */}
+            <div className="inline-flex items-center rounded-xl border border-[#F7D6DF] bg-[#FFF9F5] p-0.5">
+              <button
+                type="button"
+                onClick={() => setFormData(prev => ({ ...prev, robots: 'index, follow' }))}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  !(formData.robots || '').includes('noindex')
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-[#5A4B50] hover:text-emerald-700'
+                }`}
+                title="Allow Google to index this article"
+              >
+                <Globe className="w-3.5 h-3.5" />
+                Index
+              </button>
+              <button
+                type="button"
+                onClick={() => setFormData(prev => ({ ...prev, robots: 'noindex, nofollow' }))}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  (formData.robots || '').includes('noindex')
+                    ? 'bg-rose-600 text-white shadow-xs'
+                    : 'text-[#5A4B50] hover:text-rose-700'
+                }`}
+                title="Add noindex, nofollow meta tag"
+              >
+                <EyeOff className="w-3.5 h-3.5" />
+                No Index
+              </button>
+            </div>
+
             {/* Status Selector */}
             <select
               value={formData.status}
@@ -660,7 +774,233 @@ export default function BlogsPage({
                   />
                   <p className="text-[10px] text-[#A09095] mt-1">Separate keywords with commas</p>
                 </div>
+
+                {/* Search Engine Indexing (Index / Noindex Selection) */}
+                <div className="pt-3 border-t border-[#F7D6DF]/70">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <label className="text-xs font-semibold text-[#2B2225] flex items-center gap-1.5">
+                      <Globe className="w-3.5 h-3.5 text-[#9E3F5C]" />
+                      Search Engine Indexing (Robots Meta)
+                    </label>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#FDF2F5] border border-[#F7D6DF] text-[#9E3F5C]">
+                      &lt;meta name="robots" content="{formData.robots || 'index, follow'}" /&gt;
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setFormData(prev => ({ ...prev, robots: 'index, follow' }))}
+                      className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex items-start gap-3 ${
+                        !(formData.robots || '').includes('noindex')
+                          ? 'bg-emerald-50/80 border-emerald-500 ring-2 ring-emerald-500/20'
+                          : 'bg-[#FFF9F5] border-[#F7D6DF] hover:border-emerald-300'
+                      }`}
+                    >
+                      <div className={`w-7 h-7 rounded-xl flex items-center justify-center flex-shrink-0 ${
+                        !(formData.robots || '').includes('noindex')
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-white text-[#A09095] border border-[#F7D6DF]'
+                      }`}>
+                        <Globe className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <p className="text-xs font-bold text-[#2B2225]">Index (Allow Search Engines)</p>
+                        <p className="text-[10px] text-[#5A4B50] mt-0.5">
+                          <span className="font-mono font-semibold">index, follow</span> — Google indexes &amp; ranks this blog
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setFormData(prev => ({ ...prev, robots: 'noindex, nofollow' }))}
+                      className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex items-start gap-3 ${
+                        (formData.robots || '').includes('noindex')
+                          ? 'bg-rose-50/80 border-rose-500 ring-2 ring-rose-500/20'
+                          : 'bg-[#FFF9F5] border-[#F7D6DF] hover:border-rose-300'
+                      }`}
+                    >
+                      <div className={`w-7 h-7 rounded-xl flex items-center justify-center flex-shrink-0 ${
+                        (formData.robots || '').includes('noindex')
+                          ? 'bg-rose-600 text-white'
+                          : 'bg-white text-[#A09095] border border-[#F7D6DF]'
+                      }`}>
+                        <EyeOff className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <p className="text-xs font-bold text-[#2B2225]">No Index (Hide from Search)</p>
+                        <p className="text-[10px] text-[#5A4B50] mt-0.5">
+                          <span className="font-mono font-semibold">noindex, nofollow</span> — Excluded from Google &amp; Sitemap
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+
+                  {/* Direct robots directive select for fine-grained SEO control */}
+                  <div className="mt-2.5 flex items-center justify-between gap-3">
+                    <span className="text-[11px] text-[#A09095]">Advanced robots directive:</span>
+                    <select
+                      value={formData.robots || 'index, follow'}
+                      onChange={(e) => setFormData(prev => ({ ...prev, robots: e.target.value }))}
+                      className="px-3 py-1.5 rounded-xl bg-[#FFF9F5] border border-[#F7D6DF] text-xs font-mono font-semibold text-[#2B2225] focus:outline-none focus:border-[#9E3F5C] cursor-pointer"
+                    >
+                      <option value="index, follow">index, follow</option>
+                      <option value="noindex, nofollow">noindex, nofollow</option>
+                      <option value="noindex, follow">noindex, follow</option>
+                      <option value="index, nofollow">index, nofollow</option>
+                    </select>
+                  </div>
+                </div>
               </div>
+            </div>
+
+            {/* Bottom Custom CTA Builder Box */}
+            <div className="p-6 rounded-3xl bg-white border border-[#F7D6DF] shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#F7D6DF]/70">
+                <div>
+                  <h3 className="text-sm font-bold text-[#2B2225] uppercase tracking-wider flex items-center gap-2">
+                    <Megaphone className="w-4 h-4 text-[#9E3F5C]" />
+                    Bottom Article Custom CTA
+                  </h3>
+                  <p className="text-[11px] text-[#A09095] mt-0.5">
+                    Customize the Call-To-Action banner displayed at the end of this blog article.
+                  </p>
+                </div>
+
+                {/* Enable / Disable CTA Button Toggle */}
+                <button
+                  type="button"
+                  onClick={() => setFormData(prev => ({ ...prev, ctaEnabled: !prev.ctaEnabled }))}
+                  className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                    formData.ctaEnabled
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-400'
+                      : 'bg-gray-100 text-gray-500 border-gray-300'
+                  }`}
+                >
+                  <span className={`w-2 h-2 rounded-full ${formData.ctaEnabled ? 'bg-emerald-600' : 'bg-gray-400'}`}></span>
+                  {formData.ctaEnabled ? 'CTA Enabled' : 'CTA Hidden'}
+                </button>
+              </div>
+
+              {formData.ctaEnabled && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#5A4B50] mb-1">
+                        CTA Eyebrow / Badge Text
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.ctaBadge}
+                        onChange={(e) => setFormData(prev => ({ ...prev, ctaBadge: e.target.value }))}
+                        placeholder="e.g. Miss Nous Wellness"
+                        className="w-full px-3.5 py-2 rounded-xl bg-[#FFF9F5] border border-[#F7D6DF] text-xs text-[#2B2225] focus:outline-none focus:border-[#9E3F5C]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#5A4B50] mb-1">
+                        CTA Heading *
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.ctaTitle}
+                        onChange={(e) => setFormData(prev => ({ ...prev, ctaTitle: e.target.value }))}
+                        placeholder="e.g. Ready to Try Smooth Botanical Comfort?"
+                        className="w-full px-3.5 py-2 rounded-xl bg-[#FFF9F5] border border-[#F7D6DF] text-xs font-semibold text-[#2B2225] focus:outline-none focus:border-[#9E3F5C]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#5A4B50] mb-1">
+                      CTA Description / Message Text
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={formData.ctaDescription}
+                      onChange={(e) => setFormData(prev => ({ ...prev, ctaDescription: e.target.value }))}
+                      placeholder="Write your custom CTA message..."
+                      className="w-full px-3.5 py-2 rounded-xl bg-[#FFF9F5] border border-[#F7D6DF] text-xs text-[#2B2225] focus:outline-none focus:border-[#9E3F5C]"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#5A4B50] mb-1">
+                        Button Text
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.ctaButtonText}
+                        onChange={(e) => setFormData(prev => ({ ...prev, ctaButtonText: e.target.value }))}
+                        placeholder="e.g. Shop Now / Explore Lubricants"
+                        className="w-full px-3.5 py-2 rounded-xl bg-[#FFF9F5] border border-[#F7D6DF] text-xs font-semibold text-[#2B2225] focus:outline-none focus:border-[#9E3F5C]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#5A4B50] mb-1">
+                        Button Link / URL
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.ctaButtonLink}
+                        onChange={(e) => setFormData(prev => ({ ...prev, ctaButtonLink: e.target.value }))}
+                        placeholder="/shop/ or https://missnous.com/..."
+                        className="w-full px-3.5 py-2 rounded-xl bg-[#FFF9F5] border border-[#F7D6DF] text-xs font-mono text-[#2B2225] focus:outline-none focus:border-[#9E3F5C]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Quick Destination Presets */}
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                    <span className="text-[#A09095] mr-1">Quick links:</span>
+                    {[
+                      { label: 'Shop Page', link: '/shop/' },
+                      { label: 'Strawberry Lube', link: '/miss-nous-strawberry-intimate-lubricant/' },
+                      { label: 'Pineapple Lube', link: '/miss-nous-pineapple-intimate-lubricant/' },
+                      { label: 'Contact Us', link: '/contact/' }
+                    ].map((preset) => (
+                      <button
+                        key={preset.link}
+                        type="button"
+                        onClick={() => setFormData(prev => ({ ...prev, ctaButtonLink: preset.link }))}
+                        className="px-2.5 py-1 rounded-full bg-[#FDF2F5] border border-[#F7D6DF] text-[#9E3F5C] font-semibold hover:bg-[#F7D6DF]/60 transition-colors cursor-pointer"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Live CTA Preview */}
+                  <div className="pt-2">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#A09095] mb-2">
+                      Live Website Preview
+                    </p>
+                    <div className="p-5 rounded-2xl bg-gradient-to-br from-[#2B2225] via-[#3A252D] to-[#9E3F5C] text-white border border-[#E8D3A5]/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                      <div className="space-y-1.5">
+                        {formData.ctaBadge && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/15 text-[10px] font-bold uppercase tracking-widest text-[#E8D3A5]">
+                            {formData.ctaBadge}
+                          </span>
+                        )}
+                        <h4 className="text-base sm:text-lg font-bold text-[#FFF9F5]">
+                          {formData.ctaTitle || 'Your Custom CTA Heading'}
+                        </h4>
+                        <p className="text-xs text-[#F7D6DF]/90">
+                          {formData.ctaDescription || 'Your custom CTA description will appear here at the end of the article.'}
+                        </p>
+                      </div>
+                      {formData.ctaButtonText && (
+                        <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FFF9F5] text-[#9E3F5C] text-xs font-bold whitespace-nowrap shadow-xs">
+                          {formData.ctaButtonText}
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
           </div>
@@ -1091,18 +1431,29 @@ export default function BlogsPage({
                       {blog.readTime || '5 min read'}
                     </td>
 
-                    {/* Status */}
+                    {/* Status & Robots */}
                     <td className="px-6 py-4">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                          blog.status === 'Published'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        <span className={`w-1.5 h-1.5 rounded-full ${blog.status === 'Published' ? 'bg-emerald-600' : 'bg-amber-600'}`}></span>
-                        {blog.status || 'Published'}
-                      </span>
+                      <div className="flex flex-col items-start gap-1">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            blog.status === 'Published'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${blog.status === 'Published' ? 'bg-emerald-600' : 'bg-amber-600'}`}></span>
+                          {blog.status || 'Published'}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9px] font-mono font-bold ${
+                            (blog.robots || '').includes('noindex')
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          }`}
+                        >
+                          {(blog.robots || '').includes('noindex') ? 'noindex' : 'index'}
+                        </span>
+                      </div>
                     </td>
 
                     {/* Actions */}

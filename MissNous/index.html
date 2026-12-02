@@ -31,7 +31,7 @@
         try {
           var p = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '';
           var s = window.location.search || '';
-          var u = 'https://missnous.com' + (p === '' ? '/' : p) + s;
+          var u = 'https://missnous.com' + (p === '' ? '/' : p + '/') + s;
           var el = document.getElementById('canonical-tag');
           if (el) el.setAttribute('href', u);
         } catch(e) {}

@@ -1,13 +1,24 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Sparkles, ArrowRight, User, ChevronLeft, Calendar, BookOpen, Tag } from 'lucide-react';
 import { BLOG_POSTS } from '../data/blogPosts';
 import NewsletterSection from '../components/NewsletterSection';
 import api from '../services/api';
 import DOMPurify from 'dompurify';
+import { cleanBlogHtml } from '../utils/blogHtmlCleaner';
 
-export default function BlogPage({ blogs = [], onNavigate }) {
-  const [selectedPost, setSelectedPost] = useState(null);
+export default function BlogPage({
+  blogs = [],
+  blogSlug = null,
+  activePostFromParent = null,
+  products = [],
+  onSelectPost,
+  onClearPost,
+  onViewProduct,
+  onNavigate
+}) {
   const [heroLoaded, setHeroLoaded] = useState(false);
+  const [loadingSingle, setLoadingSingle] = useState(false);
+  const [fetchedPost, setFetchedPost] = useState(null);
 
   // Local blogs list synchronized with props, API & storage
   const [blogList, setBlogList] = useState(() => {
@@ -16,7 +27,6 @@ export default function BlogPage({ blogs = [], onNavigate }) {
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed)) {
-          // Remove legacy hardcoded dummy blog posts if any exist in localStorage
           const filtered = parsed.filter(p => p.id !== 'post-ph-balance' && p.id !== 'post-water-vs-silicone');
           if (filtered.length > 0) return filtered;
         }
@@ -32,7 +42,7 @@ export default function BlogPage({ blogs = [], onNavigate }) {
 
   // Sync when blogs prop updates
   useEffect(() => {
-    if (Array.isArray(blogs)) {
+    if (Array.isArray(blogs) && blogs.length > 0) {
       setBlogList(blogs);
     }
   }, [blogs]);
@@ -47,7 +57,6 @@ export default function BlogPage({ blogs = [], onNavigate }) {
           localStorage.setItem('missnous_published_blogs', JSON.stringify(data));
         }
       } catch (err) {
-        // Fallback to localStorage
         try {
           const cached = localStorage.getItem('missnous_published_blogs');
           if (cached) {
@@ -62,7 +71,6 @@ export default function BlogPage({ blogs = [], onNavigate }) {
 
     fetchBlogsFromApi();
 
-    // BroadcastChannel sync from Admin Panel in real time
     let bc;
     if ('BroadcastChannel' in window) {
       bc = new BroadcastChannel('missnous_channel');
@@ -92,8 +100,127 @@ export default function BlogPage({ blogs = [], onNavigate }) {
     };
   }, []);
 
+  // Fetch single post directly if deep-linked by URL slug
+  useEffect(() => {
+    if (!blogSlug) {
+      setFetchedPost(null);
+      setLoadingSingle(false);
+      return;
+    }
+
+    const norm = blogSlug.toLowerCase().replace(/\/+$/, '');
+    const inList = blogList.find(b => b.slug && b.slug.toLowerCase() === norm);
+    if (inList && inList.content) {
+      setFetchedPost(inList);
+      setLoadingSingle(false);
+      return;
+    }
+    if (activePostFromParent && activePostFromParent.slug?.toLowerCase() === norm && activePostFromParent.content) {
+      setFetchedPost(activePostFromParent);
+      setLoadingSingle(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingSingle(true);
+    api.get(`/blogs/${encodeURIComponent(norm)}`)
+      .then((data) => {
+        if (!cancelled && data && data.slug) {
+          setFetchedPost(data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingSingle(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [blogSlug, blogList, activePostFromParent]);
+
   // Filter only Published posts
   const publishedPosts = blogList.filter(p => p.status !== 'Draft');
+
+  // Resolve active single post when URL is /blog/<slug>/
+  const selectedPost = useMemo(() => {
+    if (!blogSlug) return null;
+    const norm = blogSlug.toLowerCase().replace(/\/+$/, '');
+    return (
+      blogList.find(b => b.slug && b.slug.toLowerCase() === norm) ||
+      (activePostFromParent && activePostFromParent.slug?.toLowerCase() === norm ? activePostFromParent : null) ||
+      (fetchedPost && fetchedPost.slug?.toLowerCase() === norm ? fetchedPost : null)
+    );
+  }, [blogSlug, blogList, activePostFromParent, fetchedPost]);
+
+  const cleanedArticleHtml = useMemo(() => {
+    if (!selectedPost?.content) return '';
+    if (Array.isArray(selectedPost.content)) return '';
+    return cleanBlogHtml(selectedPost.content);
+  }, [selectedPost]);
+
+  const handleOpenPost = (post) => {
+    if (onSelectPost) {
+      onSelectPost(post);
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  const handleBackToList = () => {
+    if (onClearPost) {
+      onClearPost();
+    } else if (onNavigate) {
+      onNavigate('blog');
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  const handleCtaNavigation = (e, rawLink) => {
+    const link = (rawLink || '/shop/').trim();
+    if (/^https?:\/\//i.test(link)) {
+      if (link.includes('missnous.com')) {
+        try {
+          const parsed = new URL(link);
+          rawLink = parsed.pathname || '/shop/';
+        } catch (err) {
+          return;
+        }
+      } else {
+        return; // Let external link open normally
+      }
+    }
+
+    const cleanPath = (rawLink || '/shop/').toLowerCase().replace(/\/+$/, '') || '/';
+    if (!onNavigate) return;
+    e.preventDefault();
+
+    if (cleanPath === '/' || cleanPath === '') {
+      onNavigate('home');
+    } else if (cleanPath === '/shop' || cleanPath === '/products') {
+      onNavigate('shop');
+    } else if (cleanPath === '/about' || cleanPath === '/about-us') {
+      onNavigate('about');
+    } else if (cleanPath === '/contact' || cleanPath === '/contact-us') {
+      onNavigate('contact');
+    } else if (cleanPath === '/blog' || cleanPath === '/blogs') {
+      handleBackToList();
+    } else if (cleanPath.startsWith('/blog/')) {
+      onNavigate('blog', cleanPath.slice('/blog/'.length));
+    } else if (cleanPath === '/locations') {
+      onNavigate('locations');
+    } else if (cleanPath.startsWith('/locations/')) {
+      onNavigate('location-city', cleanPath.slice('/locations/'.length));
+    } else if (cleanPath.includes('pineapple') && onViewProduct) {
+      const match = products.find(p => (p.name || '').toLowerCase().includes('pineapple'));
+      if (match) onViewProduct(match);
+      else onNavigate('shop');
+    } else if (cleanPath.includes('strawberry') && onViewProduct) {
+      const match = products.find(p => (p.name || '').toLowerCase().includes('strawberry'));
+      if (match) onViewProduct(match);
+      else onNavigate('shop');
+    } else {
+      onNavigate('shop');
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
 
   // Format date
   const formatDate = (dateStr) => {
@@ -107,10 +234,61 @@ export default function BlogPage({ blogs = [], onNavigate }) {
     });
   };
 
+  // Loading state for deep-linked blog URL
+  if (blogSlug && !selectedPost && loadingSingle) {
+    return (
+      <div className="min-h-screen bg-[#FDF2F5] pt-36 pb-20 px-4">
+        <div className="max-w-3xl mx-auto space-y-6 animate-pulse">
+          <div className="h-8 w-40 bg-[#F7D6DF]/70 rounded-full"></div>
+          <div className="h-12 w-3/4 bg-[#F7D6DF]/70 rounded-2xl"></div>
+          <div className="h-64 w-full bg-[#F7D6DF]/50 rounded-3xl"></div>
+          <div className="space-y-3">
+            <div className="h-4 w-full bg-[#F7D6DF]/60 rounded"></div>
+            <div className="h-4 w-5/6 bg-[#F7D6DF]/60 rounded"></div>
+            <div className="h-4 w-4/6 bg-[#F7D6DF]/60 rounded"></div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Not found state if blog slug does not match any post
+  if (blogSlug && !selectedPost && !loadingSingle) {
+    return (
+      <div className="min-h-screen bg-[#FDF2F5] pt-36 pb-20 px-4 flex items-center justify-center">
+        <div className="max-w-lg w-full text-center p-8 sm:p-10 rounded-3xl bg-white border border-[#F7D6DF] shadow-luxury space-y-4">
+          <div className="w-14 h-14 mx-auto rounded-full bg-[#FDF2F5] border border-[#F7D6DF] flex items-center justify-center text-[#9E3F5C]">
+            <BookOpen className="w-6 h-6" />
+          </div>
+          <h1 className="font-sans text-2xl font-bold text-[#2B2225]">Article Not Found</h1>
+          <p className="font-sans text-base text-[#5A4B50]">
+            The article you are looking for may have been moved or is no longer published.
+          </p>
+          <button
+            onClick={handleBackToList}
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#9E3F5C] hover:bg-[#7C2F47] text-white text-sm font-bold transition-all cursor-pointer"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            Back to All Articles
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   // ────────────────────────────────────────────────────
   //   SINGLE POST DETAIL VIEW
   // ────────────────────────────────────────────────────
   if (selectedPost) {
+    const showCustomCta = selectedPost.ctaEnabled !== false;
+    const ctaBadge = selectedPost.ctaBadge || 'Miss Nous Wellness';
+    const ctaTitle = selectedPost.ctaTitle || 'Experience Pure Botanical Intimate Care';
+    const ctaDescription =
+      selectedPost.ctaDescription ||
+      'Explore our organic, pH 4.5 balanced water-based lubricants crafted for gentle comfort.';
+    const ctaButtonText = selectedPost.ctaButtonText || 'Shop Miss Nous';
+    const ctaButtonLink = (selectedPost.ctaButtonLink || '/shop/').trim();
+
     return (
       <article className="min-h-screen bg-[#FDF2F5]">
         {/* Post Hero */}
@@ -122,13 +300,14 @@ export default function BlogPage({ blogs = [], onNavigate }) {
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#2B2225]/95 via-[#2B2225]/50 to-[#2B2225]/30"></div>
           <div className="relative z-10 max-w-4xl mx-auto w-full px-4 sm:px-8 pb-10 sm:pb-14 pt-32 space-y-4">
-            <button
-              onClick={() => { setSelectedPost(null); window.scrollTo({ top: 0, behavior: 'instant' }); }}
+            <a
+              href="/blog/"
+              onClick={(e) => { e.preventDefault(); handleBackToList(); }}
               className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/95 backdrop-blur-md border border-[#F7D6DF] text-[#9E3F5C] text-xs font-bold hover:bg-white transition-all shadow-md cursor-pointer"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
               Back to Articles
-            </button>
+            </a>
             <div className="flex flex-wrap items-center gap-3 text-[#FFF9F5]/80 text-xs font-sans font-medium">
               <span className="flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5" />
@@ -139,10 +318,10 @@ export default function BlogPage({ blogs = [], onNavigate }) {
                 {selectedPost.category || 'Wellness'}
               </span>
             </div>
-            <h1 className="font-sans text-2xl sm:text-3xl lg:text-5xl font-medium text-[#FFF9F5] tracking-tight leading-[1.15] drop-shadow-md">
+            <h1 className="font-sans text-2xl sm:text-3xl lg:text-5xl font-semibold text-[#FFF9F5] tracking-tight leading-[1.15] drop-shadow-md">
               {selectedPost.title}
             </h1>
-            <p className="font-sans text-xs sm:text-sm text-[#E8D3A5] font-medium flex items-center gap-1.5">
+            <p className="micro-text font-sans text-xs sm:text-sm text-[#E8D3A5] font-medium flex items-center gap-1.5">
               <User className="w-3.5 h-3.5" />
               {selectedPost.author || 'Miss Nous Team'}
             </p>
@@ -150,50 +329,81 @@ export default function BlogPage({ blogs = [], onNavigate }) {
         </div>
 
         {/* Post Body */}
-        <div className="max-w-3xl mx-auto px-4 sm:px-8 py-12 sm:py-16 space-y-8">
+        <div className="max-w-3xl mx-auto px-4 sm:px-8 py-10 sm:py-16 space-y-8">
           {selectedPost.excerpt && (
-            <p className="font-sans text-[18px] text-[#5A4B50] leading-relaxed font-medium italic border-l-4 border-[#D4AF6A] pl-5 py-2 bg-[#FFF9F5] rounded-r-2xl">
+            <p className="font-sans text-lg sm:text-xl text-[#5A4B50] leading-relaxed font-medium italic border-l-4 border-[#D4AF6A] pl-5 py-2.5 bg-[#FFF9F5] rounded-r-2xl">
               {selectedPost.excerpt}
             </p>
           )}
 
-          {/* Post Content: Supports Rich HTML as well as Paragraph Arrays */}
+          {/* Post Content: Clean Editorial Typography */}
           {Array.isArray(selectedPost.content) ? (
-            <div className="space-y-6">
+            <div className="blog-article-content">
               {selectedPost.content.map((paragraph, i) => (
-                <p key={i} className="font-sans text-[18px] text-[#2B2225] leading-[1.85] font-normal">
+                <p key={i}>
                   {paragraph}
                 </p>
               ))}
             </div>
           ) : (
             <div
-              className="font-sans text-[18px] text-[#2B2225] leading-[1.85] space-y-4
-                [&>h2]:text-2xl [&>h2]:sm:text-3xl [&>h2]:font-bold [&>h2]:text-[#2B2225] [&>h2]:mt-8 [&>h2]:mb-3 [&>h2]:leading-snug
-                [&>h3]:text-lg [&>h3]:sm:text-xl [&>h3]:font-bold [&>h3]:text-[#9E3F5C] [&>h3]:mt-6 [&>h3]:mb-2
-                [&>p]:text-[#2B2225] [&>p]:leading-[1.85]
-                [&>ul]:list-disc [&>ul]:pl-6 [&>ul]:space-y-2 [&>ul]:my-4
-                [&>ol]:list-decimal [&>ol]:pl-6 [&>ol]:space-y-2 [&>ol]:my-4
-                [&>li]:text-[#2B2225]
-                [&>blockquote]:border-l-4 [&>blockquote]:border-[#D4AF6A] [&>blockquote]:pl-5 [&>blockquote]:py-2 [&>blockquote]:italic [&>blockquote]:text-[#5A4B50] [&>blockquote]:bg-[#FFF9F5] [&>blockquote]:rounded-r-xl [&>blockquote]:my-6
-                [&>img]:rounded-2xl [&>img]:shadow-luxury [&>img]:max-w-full [&>img]:w-full [&>img]:object-cover [&>img]:my-6
-                [&>a]:text-[#9E3F5C] [&>a]:underline [&>a]:font-semibold hover:[&>a]:text-[#7C2F47]"
-              dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(selectedPost.content) }}
+              className="blog-article-content"
+              dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(cleanedArticleHtml) }}
             />
           )}
 
           {/* Author Card */}
-          <div className="mt-12 p-6 sm:p-8 rounded-3xl bg-[#FFF9F5] border border-[#F7D6DF] shadow-luxury flex flex-col sm:flex-row items-center gap-5">
+          <div className="mt-10 p-6 sm:p-8 rounded-3xl bg-[#FFF9F5] border border-[#F7D6DF] shadow-luxury flex flex-col sm:flex-row items-center gap-5">
             <div className="w-14 h-14 rounded-full bg-[#9E3F5C] text-white flex items-center justify-center text-xl font-bold font-sans shadow-pink-glow flex-shrink-0">
               {(selectedPost.author || 'M').charAt(0)}
             </div>
             <div className="text-center sm:text-left">
-              <p className="font-sans text-sm font-bold text-[#2B2225]">{selectedPost.author || 'Miss Nous Team'}</p>
-              <p className="font-sans text-xs text-[#A09095] mt-0.5">
+              <p className="micro-text font-sans text-sm sm:text-base font-bold text-[#2B2225]">
+                {selectedPost.author || 'Miss Nous Team'}
+              </p>
+              <p className="micro-text font-sans text-xs sm:text-sm text-[#76646A] mt-0.5 leading-relaxed">
                 Contributing writer at Miss Nous — passionate about clean beauty, intimate wellness, and empowering self-care conversations.
               </p>
             </div>
           </div>
+
+          {/* Custom Bottom CTA Section (Configurable per-blog in Admin) */}
+          {showCustomCta && (
+            <div className="mt-10 relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#2B2225] via-[#3B232D] to-[#9E3F5C] p-7 sm:p-10 text-white shadow-luxury border border-[#E8D3A5]/35">
+              <div className="absolute -top-16 -right-16 w-48 h-48 rounded-full bg-[#D4AF6A]/15 blur-2xl pointer-events-none"></div>
+              <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+                <div className="space-y-3 max-w-xl">
+                  {ctaBadge && (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md border border-[#E8D3A5]/40 text-[11px] font-bold uppercase tracking-widest text-[#E8D3A5]">
+                      <Sparkles className="w-3 h-3 text-[#D4AF6A]" />
+                      {ctaBadge}
+                    </span>
+                  )}
+                  <h2 className="font-sans text-2xl sm:text-3xl font-bold text-[#FFF9F5] leading-tight">
+                    {ctaTitle}
+                  </h2>
+                  {ctaDescription && (
+                    <p className="micro-text font-sans text-sm sm:text-base text-[#F7D6DF] leading-relaxed">
+                      {ctaDescription}
+                    </p>
+                  )}
+                </div>
+
+                {ctaButtonText && (
+                  <a
+                    href={ctaButtonLink}
+                    onClick={(e) => handleCtaNavigation(e, ctaButtonLink)}
+                    target={/^https?:\/\//i.test(ctaButtonLink) && !ctaButtonLink.includes('missnous.com') ? '_blank' : undefined}
+                    rel={/^https?:\/\//i.test(ctaButtonLink) && !ctaButtonLink.includes('missnous.com') ? 'noopener noreferrer' : undefined}
+                    className="inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-[#FFF9F5] hover:bg-white text-[#9E3F5C] font-sans text-sm font-bold shadow-lg transition-all duration-300 hover:-translate-y-0.5 flex-shrink-0 cursor-pointer whitespace-nowrap"
+                  >
+                    <span>{ctaButtonText}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </article>
     );
@@ -269,9 +479,13 @@ export default function BlogPage({ blogs = [], onNavigate }) {
             {/* Posts Grid: Uniform Card Heights and Consistent Aspect Ratios */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8 items-stretch">
               {publishedPosts.map((post, index) => (
-                <button
+                <a
                   key={post._id || post.id || post.slug}
-                  onClick={() => { setSelectedPost(post); window.scrollTo({ top: 0, behavior: 'instant' }); }}
+                  href={`/blog/${post.slug}/`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    handleOpenPost(post);
+                  }}
                   className="group text-left rounded-3xl overflow-hidden bg-white border border-[#F7D6DF]/80 shadow-luxury hover:shadow-pink-glow transition-all duration-500 hover:-translate-y-2 flex flex-col justify-between h-full cursor-pointer"
                   style={{ transitionDelay: `${index * 80}ms` }}
                 >
@@ -303,8 +517,8 @@ export default function BlogPage({ blogs = [], onNavigate }) {
                         {post.title}
                       </h3>
 
-                      <p className="font-sans text-xs sm:text-sm text-[#5A4B50] leading-relaxed line-clamp-2">
-                        {post.excerpt || (typeof post.content === 'string' ? post.content.replace(/<[^>]*>/g, '').slice(0, 120) : '')}
+                      <p className="micro-text font-sans text-xs sm:text-sm text-[#5A4B50] leading-relaxed line-clamp-2">
+                        {post.excerpt || (typeof post.content === 'string' ? post.content.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) : '')}
                       </p>
                     </div>
                   </div>
@@ -312,7 +526,7 @@ export default function BlogPage({ blogs = [], onNavigate }) {
                   {/* Bottom: Card Footer */}
                   <div className="p-5 sm:p-6 pt-0">
                     <div className="flex items-center justify-between pt-3 border-t border-[#F7D6DF]/60">
-                      <p className="font-sans text-[11px] text-[#A09095] font-medium flex items-center gap-1">
+                      <p className="micro-text font-sans text-[11px] text-[#A09095] font-medium flex items-center gap-1">
                         <User className="w-3 h-3" />
                         {post.author || 'Miss Nous Team'}
                       </p>
@@ -322,7 +536,7 @@ export default function BlogPage({ blogs = [], onNavigate }) {
                       </span>
                     </div>
                   </div>
-                </button>
+                </a>
               ))}
             </div>
           </div>

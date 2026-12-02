@@ -79,6 +79,40 @@ const blogSchema = new mongoose.Schema({
   keywords: {
     type: String,
     default: ''
+  },
+  robots: {
+    type: String,
+    enum: ['index, follow', 'noindex, nofollow', 'index, nofollow', 'noindex, follow'],
+    default: 'index, follow'
+  },
+  ctaEnabled: {
+    type: Boolean,
+    default: true
+  },
+  ctaBadge: {
+    type: String,
+    default: 'Miss Nous Wellness',
+    trim: true
+  },
+  ctaTitle: {
+    type: String,
+    default: '',
+    trim: true
+  },
+  ctaDescription: {
+    type: String,
+    default: '',
+    trim: true
+  },
+  ctaButtonText: {
+    type: String,
+    default: '',
+    trim: true
+  },
+  ctaButtonLink: {
+    type: String,
+    default: '/shop/',
+    trim: true
   }
 }, {
   timestamps: true

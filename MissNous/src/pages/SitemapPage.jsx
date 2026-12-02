@@ -6,10 +6,14 @@ import { PRODUCTS } from '../data/products';
 const SITE_DOMAIN = 'https://missnous.com';
 const LAST_MODIFIED = '2026-10-28T12:00:00+00:00';
 
-export default function SitemapPage({ onNavigate, onViewProduct }) {
+export default function SitemapPage({ blogs = [], onNavigate, onViewProduct }) {
   // selectedCategory: null means we are looking at the main "XML Sitemap Index"
   // When clicked, it drills into that specific sub-sitemap ('page', 'product', 'location', 'blog')
   const [selectedCategory, setSelectedCategory] = useState(null);
+
+  const indexableBlogs = (Array.isArray(blogs) ? blogs : []).filter(
+    b => b.status !== 'Draft' && !(b.robots || '').toLowerCase().includes('noindex') && b.slug
+  );
 
   // Sub-sitemap data definitions
   const sitemaps = [
@@ -69,6 +73,12 @@ export default function SitemapPage({ onNavigate, onViewProduct }) {
       lastmod: LAST_MODIFIED,
       urls: [
         { loc: `${SITE_DOMAIN}/blog/`, page: 'blog', lastmod: LAST_MODIFIED },
+        ...indexableBlogs.map(post => ({
+          loc: `${SITE_DOMAIN}/blog/${post.slug}/`,
+          page: 'blog',
+          slug: post.slug,
+          lastmod: post.updatedAt || post.date || LAST_MODIFIED
+        }))
       ]
     }
   ];

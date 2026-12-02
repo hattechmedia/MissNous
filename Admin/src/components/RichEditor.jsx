@@ -22,6 +22,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { compressImage } from '../utils/imageCompressor';
+import { cleanBlogHtml } from '../utils/blogHtmlCleaner';
 
 const BLOCK_OPTIONS = [
   { value: 'p', label: 'Paragraph (P)', tagDisplay: 'P' },
@@ -66,8 +67,8 @@ export default function RichEditor({
   // Sync incoming value to editor contentEditable
   useEffect(() => {
     if (editorRef.current) {
-      const currentHtml = editorRef.current.innerHTML;
       const targetHtml = value || '';
+      const currentHtml = editorRef.current.innerHTML;
       if (currentHtml !== targetHtml) {
         if (!currentHtml || document.activeElement !== editorRef.current) {
           editorRef.current.innerHTML = targetHtml;
@@ -75,6 +76,21 @@ export default function RichEditor({
       }
     }
   }, [value]);
+
+  // Intercept paste from Google Docs / Word to strip inline font-size/line-height/spacer bloat
+  const handlePaste = (e) => {
+    const htmlData = e.clipboardData?.getData('text/html');
+    if (htmlData && (htmlData.includes('docs-internal-guid') || htmlData.includes('11pt') || htmlData.includes('mso-'))) {
+      e.preventDefault();
+      const cleaned = cleanBlogHtml(htmlData);
+      document.execCommand('insertHTML', false, cleaned);
+      if (editorRef.current && onChange) {
+        onChange(editorRef.current.innerHTML);
+      }
+      saveSelection();
+      detectSelection();
+    }
+  };
 
   // Save current selection range so buttons/prompts never drop cursor
   const saveSelection = useCallback(() => {
@@ -578,24 +594,14 @@ export default function RichEditor({
             onChange(editorRef.current.innerHTML);
           }
         }}
+        onPaste={handlePaste}
         onKeyUp={detectSelection}
         onMouseUp={detectSelection}
         onClick={detectSelection}
         onFocus={detectSelection}
         style={{ minHeight }}
         data-placeholder={placeholder}
-        className="p-4 sm:p-6 text-[#2B2225] font-sans text-sm sm:text-base leading-relaxed focus:outline-none overflow-y-auto max-h-[620px]
-          [&_h1]:text-2xl sm:[&_h1]:text-3xl [&_h1]:font-bold [&_h1]:text-[#2B2225] [&_h1]:mt-6 [&_h1]:mb-3
-          [&_h2]:text-xl sm:[&_h2]:text-2xl [&_h2]:font-bold [&_h2]:text-[#2B2225] [&_h2]:mt-5 [&_h2]:mb-2.5
-          [&_h3]:text-lg sm:[&_h3]:text-xl [&_h3]:font-bold [&_h3]:text-[#2B2225] [&_h3]:mt-4 [&_h3]:mb-2
-          [&_h4]:text-base sm:[&_h4]:text-lg [&_h4]:font-bold [&_h4]:text-[#2B2225] [&_h4]:mt-3 [&_h4]:mb-1.5
-          [&_p]:text-sm sm:[&_p]:text-base [&_p]:leading-relaxed [&_p]:mb-3.5 [&_p]:text-[#2B2225]
-          [&_blockquote]:border-l-4 [&_blockquote]:border-[#9E3F5C] [&_blockquote]:pl-4 [&_blockquote]:py-2 [&_blockquote]:my-4 [&_blockquote]:bg-[#FDF2F5] [&_blockquote]:rounded-r-xl [&_blockquote]:italic [&_blockquote]:text-[#7A5B64]
-          [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:my-3.5 [&_ul]:space-y-1.5
-          [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:my-3.5 [&_ol]:space-y-1.5
-          [&_li]:text-sm sm:[&_li]:text-base [&_li]:leading-relaxed
-          [&_a]:text-[#9E3F5C] [&_a]:underline [&_a]:font-medium hover:[&_a]:text-[#7C2F47]
-          [&_img]:max-w-full [&_img]:rounded-xl [&_img]:my-4 [&_img]:shadow-sm"
+        className="blog-article-content p-4 sm:p-6 text-[#2B2225] font-sans focus:outline-none overflow-y-auto max-h-[620px]"
       />
 
       {/* ─── Bottom Status & Node Breadcrumb ─── */}

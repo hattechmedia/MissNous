@@ -64,13 +64,26 @@ export const getProductSlug = (prod) => {
   return (prod.slug || prod.id || 'miss-nous-strawberry-intimate-lubricant').toLowerCase();
 };
 
+// Helper to extract blog slug from /blog/<slug>/ or /blogs/<slug>/
+export const getBlogSlugFromPath = (pathname = typeof window !== 'undefined' ? window.location.pathname : '') => {
+  const clean = (pathname || '').toLowerCase().replace(/\/+$/, '');
+  if (clean.startsWith('/blog/') && clean.length > '/blog/'.length) {
+    return decodeURIComponent(clean.slice('/blog/'.length)).replace(/\/+$/, '');
+  }
+  if (clean.startsWith('/blogs/') && clean.length > '/blogs/'.length) {
+    return decodeURIComponent(clean.slice('/blogs/'.length)).replace(/\/+$/, '');
+  }
+  return null;
+};
+
 // Map app page state to browser URL path (with trailing slash)
-const getPathForPage = (page, prod = null, locationSlug = null) => {
+const getPathForPage = (page, prod = null, locationSlug = null, blogSlug = null) => {
   switch (page) {
     case 'about': return '/about/';
     case 'contact': return '/contact/';
     case 'shop': return '/shop/';
-    case 'blog': return '/blog/';
+    case 'blog':
+      return blogSlug ? `/blog/${blogSlug}/` : '/blog/';
     case 'locations': return '/locations/';
     case 'location-city':
       return locationSlug ? `/locations/${locationSlug}/` : '/locations/';
@@ -91,18 +104,23 @@ const getPathForPage = (page, prod = null, locationSlug = null) => {
   }
 };
 
-const syncBrowserUrl = (page, replace = false, prod = null, locationSlug = null) => {
+const syncBrowserUrl = (page, replace = false, prod = null, locationSlug = null, blogSlug = null) => {
   if (typeof window === 'undefined') return;
-  const targetPath = getPathForPage(page, prod, locationSlug);
-  const currentPathWithSlash = window.location.pathname.endsWith('/') 
-    ? window.location.pathname 
-    : window.location.pathname + '/';
+  const targetPath = getPathForPage(page, prod, locationSlug, blogSlug);
   const targetWithSearch = targetPath + (window.location.search || '');
   if (window.location.pathname !== targetPath) {
     if (replace) {
-      window.history.replaceState({ page, productSlug: getProductSlug(prod) }, '', targetWithSearch);
+      window.history.replaceState(
+        { page, productSlug: getProductSlug(prod), locationSlug, blogSlug },
+        '',
+        targetWithSearch
+      );
     } else {
-      window.history.pushState({ page, productSlug: getProductSlug(prod) }, '', targetWithSearch);
+      window.history.pushState(
+        { page, productSlug: getProductSlug(prod), locationSlug, blogSlug },
+        '',
+        targetWithSearch
+      );
     }
   }
 };
@@ -110,6 +128,8 @@ const syncBrowserUrl = (page, replace = false, prod = null, locationSlug = null)
 
 export default function App() {
   const [currentPage, setCurrentPage] = useState(() => getPageFromPath());
+  const [selectedBlogSlug, setSelectedBlogSlug] = useState(() => getBlogSlugFromPath());
+  const [directBlogPost, setDirectBlogPost] = useState(null);
 
   // Load user from localStorage (token-based session)
   const [currentUser, setCurrentUser] = useState(() => {
@@ -211,7 +231,7 @@ export default function App() {
         setCategories(cats);
         try { localStorage.setItem('missnous_cached_categories', JSON.stringify(cats)); } catch (e) {}
       }
-      if (Array.isArray(blgs) && blgs.length > 0) {
+      if (Array.isArray(blgs)) {
         setBlogs(blgs);
         localStorage.setItem('missnous_published_blogs', JSON.stringify(blgs));
       }
@@ -317,6 +337,10 @@ export default function App() {
       } catch (err) {
         syncBrowserUrl(initialPage, true);
       }
+    } else if (initialPage === 'blog') {
+      syncBrowserUrl(initialPage, true, null, null, getBlogSlugFromPath(window.location.pathname));
+    } else if (initialPage === 'location-city') {
+      syncBrowserUrl(initialPage, true, null, getLocationSlugFromPath(window.location.pathname));
     } else {
       syncBrowserUrl(initialPage, true);
     }
@@ -326,6 +350,14 @@ export default function App() {
   useEffect(() => {
     const handlePopState = (e) => {
       const pageFromUrl = (e.state && e.state.page) || getPageFromPath();
+      if (pageFromUrl === 'blog') {
+        const slugFromUrl = (e.state && e.state.blogSlug !== undefined)
+          ? e.state.blogSlug
+          : getBlogSlugFromPath(window.location.pathname);
+        setSelectedBlogSlug(slugFromUrl || null);
+      } else {
+        setSelectedBlogSlug(null);
+      }
       if (pageFromUrl === 'product-detail') {
         try {
           const path = window.location.pathname.toLowerCase();
@@ -356,6 +388,38 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [products]);
 
+  // Resolve active blog post for URL/SEO sync
+  const activeBlogPost = selectedBlogSlug
+    ? (
+        blogs.find(b => b.slug && b.slug.toLowerCase() === selectedBlogSlug.toLowerCase()) ||
+        (directBlogPost && directBlogPost.slug && directBlogPost.slug.toLowerCase() === selectedBlogSlug.toLowerCase()
+          ? directBlogPost
+          : null)
+      )
+    : null;
+
+  // Fetch single blog post by slug on direct URL visit if not already in memory with full content
+  useEffect(() => {
+    if (currentPage !== 'blog' || !selectedBlogSlug) {
+      setDirectBlogPost(null);
+      return;
+    }
+    const existing = blogs.find(b => b.slug && b.slug.toLowerCase() === selectedBlogSlug.toLowerCase());
+    if (existing && existing.content) {
+      setDirectBlogPost(existing);
+      return;
+    }
+    let cancelled = false;
+    api.get(`/blogs/${encodeURIComponent(selectedBlogSlug)}`)
+      .then((data) => {
+        if (!cancelled && data && data.slug) {
+          setDirectBlogPost(data);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [currentPage, selectedBlogSlug, blogs]);
+
   // Dynamic Canonical Tag, Document Title & Meta Robots Updater for SEO (missnous.com)
   useEffect(() => {
     const domain = 'https://missnous.com';
@@ -375,6 +439,10 @@ export default function App() {
     let path = '/';
     let pageTitle = 'Organic Water-Based Intimate Lubricant | Miss Nous';
     let pageDesc = 'Shop Miss Nous water-based intimate lubricants made with organic botanicals. pH-balanced, non-sticky, in pineapple and strawberry for everyday comfort.';
+    let pageKeywords = '';
+    let pageRobots = isPrivate ? 'noindex, nofollow' : 'index, follow';
+    let ogType = 'website';
+    let ogImage = 'https://missnous.com/logo-bg.png';
 
     switch (currentPage) {
       case 'not-found':
@@ -398,9 +466,34 @@ export default function App() {
         pageDesc = 'Explore Miss Nous organic water-based intimate lubricants in Pineapple and Strawberry flavors. pH 4.5 balanced, non-sticky, and body-safe.';
         break;
       case 'blog':
-        path = '/blog/';
-        pageTitle = 'Intimate Wellness Blog & Botanical Care Guides | Miss Nous';
-        pageDesc = 'Read expert tips, ingredient deep dives, and wellness advice on water-based lubricants, pH balance, and organic intimate care.';
+        if (selectedBlogSlug) {
+          path = `/blog/${activeBlogPost?.slug || selectedBlogSlug}/`;
+          ogType = 'article';
+          if (activeBlogPost) {
+            pageTitle = (activeBlogPost.metaTitle && activeBlogPost.metaTitle.trim())
+              ? activeBlogPost.metaTitle.trim()
+              : `${activeBlogPost.title} | Miss Nous`;
+            const plainTextFallback = typeof activeBlogPost.content === 'string'
+              ? activeBlogPost.content.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 158)
+              : '';
+            pageDesc = (activeBlogPost.metaDescription && activeBlogPost.metaDescription.trim())
+              ? activeBlogPost.metaDescription.trim()
+              : (activeBlogPost.excerpt?.trim() || plainTextFallback || pageDesc);
+            pageKeywords = (activeBlogPost.keywords || '').trim();
+            pageRobots = activeBlogPost.robots || 'index, follow';
+            if (activeBlogPost.coverImage && !activeBlogPost.coverImage.startsWith('data:')) {
+              ogImage = activeBlogPost.coverImage.startsWith('http')
+                ? activeBlogPost.coverImage
+                : `${domain}${activeBlogPost.coverImage}`;
+            }
+          } else {
+            pageTitle = 'Article | Miss Nous Blog';
+          }
+        } else {
+          path = '/blog/';
+          pageTitle = 'Intimate Wellness Blog & Botanical Care Guides | Miss Nous';
+          pageDesc = 'Read expert tips, ingredient deep dives, and wellness advice on water-based lubricants, pH balance, and organic intimate care.';
+        }
         break;
       case 'locations':
         path = '/locations/';
@@ -459,8 +552,10 @@ export default function App() {
         break;
     }
 
-    if (isPrivate) {
-      // Remove canonical from private pages entirely
+    const isNoIndexPage = isPrivate || (pageRobots && pageRobots.toLowerCase().includes('noindex'));
+
+    if (isNoIndexPage) {
+      // Remove canonical from private or noindex pages
       link.remove();
     } else {
       link.setAttribute('href', `${domain}${path}`);
@@ -468,12 +563,7 @@ export default function App() {
 
     document.title = pageTitle;
 
-    let metaDesc = document.querySelector("meta[name='description']");
-    if (metaDesc && pageDesc) {
-      metaDesc.setAttribute('content', pageDesc);
-    }
-
-    // Helper to sync social Open Graph and Twitter Card tags
+    // Helper to create/update meta tags cleanly
     const setMetaTag = (attr, key, content) => {
       let el = document.querySelector(`meta[${attr}='${key}']`);
       if (!el) {
@@ -484,12 +574,26 @@ export default function App() {
       el.setAttribute('content', content);
     };
 
+    if (pageDesc) {
+      setMetaTag('name', 'description', pageDesc);
+    }
+
+    let keywordsMeta = document.querySelector("meta[name='keywords']");
+    if (pageKeywords) {
+      setMetaTag('name', 'keywords', pageKeywords);
+    } else if (keywordsMeta) {
+      keywordsMeta.remove();
+    }
+
+    setMetaTag('property', 'og:type', ogType);
     setMetaTag('property', 'og:title', pageTitle);
     setMetaTag('property', 'og:description', pageDesc);
     setMetaTag('property', 'og:url', `${domain}${path}`);
+    setMetaTag('property', 'og:image', ogImage);
     setMetaTag('name', 'twitter:title', pageTitle);
     setMetaTag('name', 'twitter:description', pageDesc);
     setMetaTag('name', 'twitter:url', `${domain}${path}`);
+    setMetaTag('name', 'twitter:image', ogImage);
 
     // --- Schema.org Structured Data (JSON-LD) ---
     let script = document.getElementById('schema-ld-json');
@@ -514,7 +618,33 @@ export default function App() {
       }
     };
 
-    if (currentPage === 'product-detail') {
+    if (currentPage === 'blog' && activeBlogPost) {
+      schemaData = {
+        '@context': 'https://schema.org',
+        '@type': 'BlogPosting',
+        headline: activeBlogPost.metaTitle || activeBlogPost.title,
+        description: pageDesc,
+        image: ogImage,
+        author: {
+          '@type': 'Person',
+          name: activeBlogPost.author || 'Miss Nous Team'
+        },
+        publisher: {
+          '@type': 'Organization',
+          name: 'Miss Nous',
+          logo: {
+            '@type': 'ImageObject',
+            url: 'https://missnous.com/logo-bg.png'
+          }
+        },
+        datePublished: activeBlogPost.date || activeBlogPost.createdAt,
+        dateModified: activeBlogPost.updatedAt || activeBlogPost.date || activeBlogPost.createdAt,
+        mainEntityOfPage: {
+          '@type': 'WebPage',
+          '@id': `${domain}${path}`
+        }
+      };
+    } else if (currentPage === 'product-detail') {
       const prodName = selectedProduct?.name || 'Miss Nous Strawberry Intimate Lubricant';
       const prodPrice = selectedProduct?.price || 31.99;
       const prodImg = selectedProduct?.image
@@ -549,27 +679,34 @@ export default function App() {
 
     script.textContent = JSON.stringify(schemaData);
 
-    // --- Meta Robots Tag ---
+    // --- Meta Robots Tag (Explicitly tracks Index / Noindex on blogs and private pages) ---
     let robotsMeta = document.querySelector("meta[name='robots']");
-    if (isPrivate) {
+    if (isNoIndexPage) {
       if (!robotsMeta) {
         robotsMeta = document.createElement('meta');
         robotsMeta.setAttribute('name', 'robots');
         document.head.appendChild(robotsMeta);
       }
-      robotsMeta.setAttribute('content', 'noindex, nofollow');
+      robotsMeta.setAttribute('content', pageRobots || 'noindex, nofollow');
+    } else if (currentPage === 'blog') {
+      if (!robotsMeta) {
+        robotsMeta = document.createElement('meta');
+        robotsMeta.setAttribute('name', 'robots');
+        document.head.appendChild(robotsMeta);
+      }
+      robotsMeta.setAttribute('content', pageRobots || 'index, follow');
     } else {
       if (robotsMeta) {
         robotsMeta.remove();
       }
     }
-  }, [currentPage, selectedProduct]);
+  }, [currentPage, selectedProduct, selectedBlogSlug, activeBlogPost]);
 
 
   // Scroll to top instantly on page change
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-  }, [currentPage, currentUser]);
+  }, [currentPage, currentUser, selectedBlogSlug]);
 
   // Global Scroll Reveal Observer
   useEffect(() => {
@@ -611,6 +748,11 @@ export default function App() {
         }
       }, 100);
       return;
+    } else if (page === 'blog') {
+      const targetBlogSlug = tab && tab !== 'dashboard' ? tab : null;
+      setSelectedBlogSlug(targetBlogSlug);
+      setCurrentPage('blog');
+      syncBrowserUrl('blog', false, null, null, targetBlogSlug);
     } else if (page === 'location-city') {
       const locationSlug = tab && tab !== 'dashboard' ? tab : null;
       if (!locationSlug) {
@@ -621,6 +763,7 @@ export default function App() {
         syncBrowserUrl('location-city', false, null, locationSlug);
       }
     } else {
+      setSelectedBlogSlug(null);
       if (page === 'product-detail') {
         let prodToSync = selectedProduct;
         try {
@@ -857,7 +1000,31 @@ export default function App() {
       )}
 
       {currentPage === 'blog' && (
-        <main><BlogPage blogs={blogs} onNavigate={handleNavigate} /></main>
+        <main>
+          <BlogPage
+            blogs={blogs}
+            blogSlug={selectedBlogSlug}
+            activePostFromParent={activeBlogPost}
+            products={products}
+            onSelectPost={(post) => {
+              if (!post?.slug) return;
+              setDirectBlogPost(post);
+              setSelectedBlogSlug(post.slug);
+              setCurrentPage('blog');
+              syncBrowserUrl('blog', false, null, null, post.slug);
+              window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+            }}
+            onClearPost={() => {
+              setSelectedBlogSlug(null);
+              setDirectBlogPost(null);
+              setCurrentPage('blog');
+              syncBrowserUrl('blog', false, null, null, null);
+              window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+            }}
+            onViewProduct={handleViewProduct}
+            onNavigate={handleNavigate}
+          />
+        </main>
       )}
 
       {currentPage === 'contact' && (
@@ -896,7 +1063,7 @@ export default function App() {
       )}
 
       {currentPage === 'sitemap' && (
-        <main><SitemapPage onNavigate={handleNavigate} onViewProduct={handleViewProduct} /></main>
+        <main><SitemapPage blogs={blogs} onNavigate={handleNavigate} onViewProduct={handleViewProduct} /></main>
       )}
 
       {(currentPage === 'login' || currentPage === 'register') && (

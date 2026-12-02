@@ -151,7 +151,14 @@ router.post('/', protect, adminOnly, async (req, res) => {
       featured,
       metaTitle,
       metaDescription,
-      keywords
+      keywords,
+      robots,
+      ctaEnabled,
+      ctaBadge,
+      ctaTitle,
+      ctaDescription,
+      ctaButtonText,
+      ctaButtonLink
     } = req.body;
 
     if (!title || !content) {
@@ -188,7 +195,14 @@ router.post('/', protect, adminOnly, async (req, res) => {
       featured: !!featured,
       metaTitle: metaTitle || '',
       metaDescription: metaDescription || '',
-      keywords: keywords || ''
+      keywords: keywords || '',
+      robots: ['index, follow', 'noindex, nofollow', 'index, nofollow', 'noindex, follow'].includes(robots) ? robots : 'index, follow',
+      ctaEnabled: ctaEnabled !== undefined ? Boolean(ctaEnabled) : true,
+      ctaBadge: (ctaBadge !== undefined ? String(ctaBadge) : 'Miss Nous Wellness').trim(),
+      ctaTitle: (ctaTitle || '').trim(),
+      ctaDescription: (ctaDescription || '').trim(),
+      ctaButtonText: (ctaButtonText || '').trim(),
+      ctaButtonLink: (ctaButtonLink || '/shop/').trim()
     });
 
     res.status(201).json(blog);
@@ -219,7 +233,14 @@ router.put('/:id', protect, adminOnly, async (req, res) => {
       featured,
       metaTitle,
       metaDescription,
-      keywords
+      keywords,
+      robots,
+      ctaEnabled,
+      ctaBadge,
+      ctaTitle,
+      ctaDescription,
+      ctaButtonText,
+      ctaButtonLink
     } = req.body;
 
     const updateData = {};
@@ -243,6 +264,15 @@ router.put('/:id', protect, adminOnly, async (req, res) => {
     if (metaTitle !== undefined) updateData.metaTitle = metaTitle;
     if (metaDescription !== undefined) updateData.metaDescription = metaDescription;
     if (keywords !== undefined) updateData.keywords = keywords;
+    if (robots !== undefined && ['index, follow', 'noindex, nofollow', 'index, nofollow', 'noindex, follow'].includes(robots)) {
+      updateData.robots = robots;
+    }
+    if (ctaEnabled !== undefined) updateData.ctaEnabled = Boolean(ctaEnabled);
+    if (ctaBadge !== undefined) updateData.ctaBadge = String(ctaBadge).trim();
+    if (ctaTitle !== undefined) updateData.ctaTitle = String(ctaTitle).trim();
+    if (ctaDescription !== undefined) updateData.ctaDescription = String(ctaDescription).trim();
+    if (ctaButtonText !== undefined) updateData.ctaButtonText = String(ctaButtonText).trim();
+    if (ctaButtonLink !== undefined) updateData.ctaButtonLink = String(ctaButtonLink).trim() || '/shop/';
 
     if (slug) {
       updateData.slug = slugify(slug);

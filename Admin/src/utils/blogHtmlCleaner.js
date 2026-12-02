@@ -1,0 +1,218 @@
+/**
+ * Normalizes blog HTML (especially rich content pasted from Google Docs or MS Word)
+ * so headings, paragraphs, lists, and images render with clean spacing and brand typography.
+ */
+const BLOCK_TAGS = new Set([
+  'ADDRESS', 'ARTICLE', 'ASIDE', 'BLOCKQUOTE', 'DD', 'DETAILS', 'DIALOG', 'DIV',
+  'DL', 'DT', 'FIELDSET', 'FIGCAPTION', 'FIGURE', 'FOOTER', 'FORM', 'H1', 'H2',
+  'H3', 'H4', 'H5', 'H6', 'HEADER', 'HGROUP', 'HR', 'LI', 'MAIN', 'NAV', 'OL',
+  'P', 'PRE', 'SECTION', 'TABLE', 'UL'
+]);
+
+const HEADING_TAGS = new Set(['H1', 'H2', 'H3', 'H4', 'H5', 'H6']);
+
+const DEFAULT_PASTED_FONT_SIZES = new Set([
+  '10pt', '10.5pt', '11pt', '11.5pt', '12pt',
+  '13px', '13.3333px', '14px', '14.6667px', '14.67px', '15px', '16px'
+]);
+
+const hasVisibleContent = (el) => {
+  if (!el) return false;
+  if (el.querySelector('img, video, iframe, svg, hr, table')) return true;
+  const text = (el.textContent || '').replace(/[\u00A0\u200B\s]+/g, '');
+  return text.length > 0;
+};
+
+const unwrapElement = (el) => {
+  const parent = el.parentNode;
+  if (!parent) return;
+  while (el.firstChild) {
+    parent.insertBefore(el.firstChild, el);
+  }
+  parent.removeChild(el);
+};
+
+const cleanElementStyles = (el) => {
+  if (el.hasAttribute('dir')) el.removeAttribute('dir');
+  if (el.id && el.id.startsWith('docs-internal-guid-')) el.removeAttribute('id');
+
+  if (!el.hasAttribute('style')) return;
+
+  const isHeading = HEADING_TAGS.has(el.tagName) || Boolean(el.closest('h1,h2,h3,h4,h5,h6'));
+  const style = el.style;
+
+  const weight = style.fontWeight;
+  const isBold = weight === '700' || weight === 'bold' || weight === '800' || weight === '900';
+  const isItalic = style.fontStyle === 'italic';
+  const isUnderline = (style.textDecoration || style.textDecorationLine || '').includes('underline');
+
+  style.removeProperty('font-family');
+  style.removeProperty('line-height');
+  style.removeProperty('margin-top');
+  style.removeProperty('margin-bottom');
+  style.removeProperty('margin-left');
+  style.removeProperty('margin-right');
+  style.removeProperty('padding-top');
+  style.removeProperty('padding-bottom');
+  style.removeProperty('font-variant');
+  style.removeProperty('font-variant-numeric');
+  style.removeProperty('font-variant-east-asian');
+  style.removeProperty('font-variant-alternates');
+  style.removeProperty('font-variant-position');
+  style.removeProperty('vertical-align');
+  style.removeProperty('white-space');
+  style.removeProperty('text-decoration-skip-ink');
+
+  const bg = (style.backgroundColor || '').trim().toLowerCase();
+  if (bg === 'transparent' || bg === 'rgba(0, 0, 0, 0)' || bg === 'rgb(255, 255, 255)' || bg === '#ffffff') {
+    style.removeProperty('background-color');
+  }
+
+  const color = (style.color || '').trim().toLowerCase();
+  if (color === 'rgb(0, 0, 0)' || color === '#000000' || color === 'black' || color === '#000') {
+    style.removeProperty('color');
+  }
+
+  const rawFontSize = (style.fontSize || '').trim().toLowerCase().replace(/\s+/g, '');
+  if (isHeading || DEFAULT_PASTED_FONT_SIZES.has(rawFontSize)) {
+    style.removeProperty('font-size');
+  }
+
+  if (weight === '400' || weight === 'normal' || isHeading) {
+    style.removeProperty('font-weight');
+  }
+
+  if (el.tagName === 'SPAN') {
+    if (isBold && !isHeading && !el.closest('b, strong')) {
+      style.removeProperty('font-weight');
+      const strong = el.ownerDocument.createElement('strong');
+      while (el.firstChild) strong.appendChild(el.firstChild);
+      el.appendChild(strong);
+    }
+    if (isItalic && !el.closest('i, em')) {
+      style.removeProperty('font-style');
+      const em = el.ownerDocument.createElement('em');
+      while (el.firstChild) em.appendChild(el.firstChild);
+      el.appendChild(em);
+    }
+    if (isUnderline && !el.closest('u')) {
+      style.removeProperty('text-decoration');
+      style.removeProperty('text-decoration-line');
+      const u = el.ownerDocument.createElement('u');
+      while (el.firstChild) u.appendChild(el.firstChild);
+      el.appendChild(u);
+    }
+  }
+
+  if (!el.getAttribute('style') || !el.getAttribute('style').trim()) {
+    el.removeAttribute('style');
+  }
+};
+
+export function cleanBlogHtml(rawHtml = '') {
+  if (!rawHtml || typeof rawHtml !== 'string') return '';
+  if (typeof window === 'undefined' || typeof DOMParser === 'undefined') return rawHtml;
+
+  const doc = new DOMParser().parseFromString(`<div id="__blog_root__">${rawHtml}</div>`, 'text/html');
+  const root = doc.getElementById('__blog_root__');
+  if (!root) return rawHtml;
+
+  const allEls = Array.from(root.querySelectorAll('*'));
+  allEls.forEach(cleanElementStyles);
+
+  Array.from(root.querySelectorAll('h1, h2, h3, h4, h5, h6')).forEach((h) => {
+    const imgs = h.querySelectorAll('img');
+    const textOnly = (h.textContent || '').replace(/[\u00A0\u200B\s]+/g, '');
+    if (imgs.length > 0 && !textOnly) {
+      unwrapElement(h);
+      return;
+    }
+    if (h.parentElement && h.parentElement.tagName === 'P') {
+      const p = h.parentElement;
+      const parent = p.parentNode;
+      if (parent) {
+        parent.insertBefore(h, p);
+        if (!hasVisibleContent(p)) {
+          p.remove();
+        }
+      }
+    }
+  });
+
+  Array.from(root.querySelectorAll('span')).reverse().forEach((span) => {
+    if (span.attributes.length === 0) {
+      unwrapElement(span);
+    }
+  });
+
+  Array.from(root.querySelectorAll('div')).reverse().forEach((div) => {
+    const hasBlockChild = Array.from(div.children).some((c) => BLOCK_TAGS.has(c.tagName));
+    if (hasBlockChild) {
+      unwrapElement(div);
+    } else if (hasVisibleContent(div)) {
+      const p = doc.createElement('p');
+      if (div.getAttribute('style')) p.setAttribute('style', div.getAttribute('style'));
+      while (div.firstChild) p.appendChild(div.firstChild);
+      div.replaceWith(p);
+    } else {
+      div.remove();
+    }
+  });
+
+  Array.from(root.querySelectorAll('li > p')).forEach((p) => {
+    if (p.parentElement && p.parentElement.children.length === 1) {
+      unwrapElement(p);
+    }
+  });
+
+  Array.from(root.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, blockquote')).forEach((block) => {
+    while (block.firstChild && block.firstChild.tagName === 'BR') {
+      block.firstChild.remove();
+    }
+    while (block.lastChild && block.lastChild.tagName === 'BR') {
+      block.lastChild.remove();
+    }
+    if (!hasVisibleContent(block)) {
+      block.remove();
+    }
+  });
+
+  Array.from(root.childNodes).forEach((node) => {
+    if (node.nodeType === 1 && node.tagName === 'BR') {
+      node.remove();
+    } else if (node.nodeType === 3 && !node.textContent.trim()) {
+      node.remove();
+    }
+  });
+
+  let inlineBuffer = [];
+  const flushBuffer = (beforeNode) => {
+    while (inlineBuffer.length && inlineBuffer[0].tagName === 'BR') inlineBuffer.shift();
+    while (inlineBuffer.length && inlineBuffer[inlineBuffer.length - 1].tagName === 'BR') inlineBuffer.pop();
+    const hasMeaningful = inlineBuffer.some((n) => {
+      if (n.nodeType === 3) return n.textContent.replace(/[\u00A0\u200B\s]+/g, '').length > 0;
+      return n.tagName !== 'IMG' && hasVisibleContent(n);
+    });
+    if (hasMeaningful) {
+      const p = doc.createElement('p');
+      root.insertBefore(p, beforeNode);
+      inlineBuffer.forEach((n) => p.appendChild(n));
+    }
+    inlineBuffer = [];
+  };
+
+  Array.from(root.childNodes).forEach((child) => {
+    const isBlockOrImg =
+      child.nodeType === 1 && (BLOCK_TAGS.has(child.tagName) || child.tagName === 'IMG');
+    if (isBlockOrImg) {
+      flushBuffer(child);
+    } else {
+      inlineBuffer.push(child);
+    }
+  });
+  flushBuffer(null);
+
+  return root.innerHTML.trim();
+}
+
+export default cleanBlogHtml;
