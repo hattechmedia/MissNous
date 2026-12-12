@@ -14,7 +14,7 @@ import image15 from '../assets/image-15.png';
 import image16 from '../assets/image-16.png';
 import product1 from '../assets/product-1-rm.png';
 import OrbitImages from '../components/OrbitImages';
-
+ 
 function CounterNumber({ endValue, decimalPlaces = 0, suffix = '' }) {
   const [count, setCount] = useState(0);
   const ref = useRef(null);
