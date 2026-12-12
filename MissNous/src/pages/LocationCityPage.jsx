@@ -23,6 +23,8 @@ import {
   X,
 } from 'lucide-react';
 import { CityDeliveryMap } from '../components/DeliveryMap';
+import TestimonialsSection from '../components/TestimonialsSection';
+import FaqSection from '../components/FaqSection';
 import { LOCATIONS, getLocationBySlug } from '../data/locations';
 import { PRODUCTS } from '../data/products';
 import { CITY_PAGES_CONTENT, SHARED_CITY_BLOCKS } from '../data/cityPagesContent';
@@ -37,9 +39,7 @@ const STEP_ICONS = {
   4: Waves,
 };
 
-const DUO_PRODUCTS_IMAGE = '/gpt-11-rem.png';
 const WHY_CHOOSE_DUO_IMAGE = '/images/why-choose-duo.png';
-const PURITY_TRANSPARENCY_IMAGE = '/images/purity-transparency.png';
 
 function pickFlavorProducts(products) {
   const list = products?.length ? products : PRODUCTS;
@@ -76,9 +76,9 @@ function HeroLocalShowcase({ cityData, distanceLabel }) {
         {/* Transparent Duo Bottle Image */}
         <div className="relative z-20 w-full h-full flex items-center justify-center p-6 sm:p-8">
           <img
-            src={DUO_PRODUCTS_IMAGE}
+            src={WHY_CHOOSE_DUO_IMAGE}
             alt="Miss Nous Strawberry and Pineapple intimate lubricants"
-            className="w-full h-full object-contain drop-shadow-[0_24px_48px_rgba(0,0,0,0.65)] hover:scale-105 transition-transform duration-500 animate-[float_6s_ease-in-out_infinite]"
+            className="w-[118%] h-[118%] max-w-none object-contain drop-shadow-[0_24px_48px_rgba(0,0,0,0.45)] hover:scale-105 transition-transform duration-500 animate-[float_6s_ease-in-out_infinite]"
           />
         </div>
 
@@ -125,7 +125,10 @@ export default function LocationCityPage({
 
   const { strawberry, pineapple } = useMemo(() => pickFlavorProducts(products), [products]);
   const [heroImgError, setHeroImgError] = useState(false);
-  const [openFaqIndex, setOpenFaqIndex] = useState(0);
+  const locationFaqs = useMemo(
+    () => (cityData?.faq?.items || []).map((item) => ({ question: item.q, answer: item.a })),
+    [cityData]
+  );
 
   // SEO metadata setup matching docx specifications exactly
   useEffect(() => {
@@ -310,43 +313,34 @@ export default function LocationCityPage({
 
           <div className="grid lg:grid-cols-2 gap-8 lg:gap-10">
             {/* Strawberry Card */}
-            <article className="group bg-[#361A23] rounded-3xl sm:rounded-[2.5rem] border border-[#9E3F5C]/40 hover:border-[#9E3F5C] shadow-2xl overflow-hidden flex flex-col justify-between transition-all duration-500 hover:-translate-y-1 relative">
-              <div
+            <article className="group relative min-h-[560px] rounded-3xl sm:rounded-[2.5rem] border border-[#9E3F5C]/40 hover:border-[#9E3F5C] shadow-2xl overflow-hidden flex flex-col justify-end transition-all duration-500 hover:-translate-y-1">
+              <img
+                src={strawberry?.image || '/jpt-6.jpeg'}
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#2B2225] via-[#2B2225]/75 to-[#9E3F5C]/20 pointer-events-none" />
+              <button
+                type="button"
                 onClick={() => goProduct(strawberry)}
-                className="relative h-72 sm:h-84 md:h-96 w-full overflow-hidden bg-black/40 flex items-center justify-center cursor-pointer"
-              >
-                <img
-                  src={strawberry?.image || '/jpt-6.jpeg'}
-                  alt=""
-                  aria-hidden="true"
-                  className="absolute inset-0 w-full h-full object-cover blur-xl opacity-35 scale-110 pointer-events-none"
-                />
-                <div className="absolute inset-0 bg-[#361A23]/40 pointer-events-none" />
-
-                <img
-                  src={strawberry?.image || '/jpt-6.jpeg'}
-                  alt={`Miss Nous Strawberry intimate lubricant delivered in ${location.name} NJ`}
-                  className="relative z-10 max-h-full max-w-full object-contain p-2 sm:p-3 transition-transform duration-700 ease-out group-hover:scale-105"
-                />
-
-                {/* Diagonal Corner Ribbon (Discounted Offer) - Large & Seamless */}
-                <div className="absolute top-[60px] sm:top-[68px] left-[60px] sm:left-[68px] -translate-x-1/2 -translate-y-1/2 -rotate-45 w-[290px] sm:w-[330px] py-2 sm:py-2.5 bg-gradient-to-r from-[#501525] via-[#A84260] to-[#501525] text-[#FFF9F5] font-sans text-xs sm:text-[13px] font-extrabold uppercase tracking-wider shadow-[0_6px_20px_rgba(0,0,0,0.65)] border-y-2 border-[#E8D3A5]/60 flex items-center justify-center gap-2 leading-none pointer-events-none z-20">
-                  <Sparkles className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-[#E8D3A5] flex-shrink-0" />
-                  <span className="whitespace-nowrap">Discounted Offer</span>
-                </div>
-
-                <div className="absolute top-3 right-3 sm:top-4 sm:right-4 flex flex-col sm:flex-row items-end sm:items-center gap-1.5 sm:gap-2 z-20">
-                  <span className="px-2.5 sm:px-3 py-1 rounded-full bg-[#9E3F5C] text-white text-[10px] sm:text-[11px] font-bold uppercase tracking-wider shadow-lg border border-white/20">
-                    Strawberry Edition
-                  </span>
-                  <span className="px-2 sm:px-3 py-0.5 sm:py-1 rounded-full bg-black/60 backdrop-blur-md text-[#E8D3A5] text-[10px] sm:text-[11px] font-bold border border-white/10">
-                    100ml
-                  </span>
-                </div>
+                className="absolute inset-0 z-[1] cursor-pointer"
+                aria-label={`View Miss Nous Strawberry in ${location.name}`}
+              />
+              <div className="absolute top-[60px] sm:top-[68px] left-[60px] sm:left-[68px] -translate-x-1/2 -translate-y-1/2 -rotate-45 w-[290px] sm:w-[330px] py-2 sm:py-2.5 bg-gradient-to-r from-[#501525] via-[#A84260] to-[#501525] text-[#FFF9F5] font-sans text-xs sm:text-[13px] font-extrabold uppercase tracking-wider shadow-[0_6px_20px_rgba(0,0,0,0.65)] border-y-2 border-[#E8D3A5]/60 flex items-center justify-center gap-2 leading-none pointer-events-none z-20">
+                <Sparkles className="w-4 h-4 text-[#E8D3A5] flex-shrink-0" />
+                <span className="whitespace-nowrap">Discounted Offer</span>
+              </div>
+              <div className="absolute top-4 right-4 flex items-center gap-2 z-20 pointer-events-none">
+                <span className="px-3 py-1 rounded-full bg-[#9E3F5C] text-white text-[11px] font-bold uppercase tracking-wider shadow-lg">
+                  Strawberry
+                </span>
+                <span className="px-3 py-1 rounded-full bg-black/60 backdrop-blur-md text-[#E8D3A5] text-[11px] font-bold">
+                  100ml
+                </span>
               </div>
 
-              {/* Card Body */}
-              <div className="p-6 sm:p-8 flex-1 flex flex-col justify-between space-y-5 text-white">
+              <div className="relative z-10 p-6 sm:p-8 space-y-5 text-white">
                 <div className="space-y-2.5">
                   <span className="text-[11px] font-bold uppercase tracking-widest text-[#E8D3A5]">
                     Flavored intimate lubricant (100ml)
@@ -394,43 +388,34 @@ export default function LocationCityPage({
             </article>
 
             {/* Pineapple Card */}
-            <article className="group bg-[#302616] rounded-3xl sm:rounded-[2.5rem] border border-[#D4AF6A]/40 hover:border-[#D4AF6A] shadow-2xl overflow-hidden flex flex-col justify-between transition-all duration-500 hover:-translate-y-1 relative">
-              <div
+            <article className="group relative min-h-[560px] rounded-3xl sm:rounded-[2.5rem] border border-[#D4AF6A]/40 hover:border-[#D4AF6A] shadow-2xl overflow-hidden flex flex-col justify-end transition-all duration-500 hover:-translate-y-1">
+              <img
+                src={pineapple?.image || '/gpt-5.png'}
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#2B2225] via-[#2B2225]/70 to-[#D4AF6A]/15 pointer-events-none" />
+              <button
+                type="button"
                 onClick={() => goProduct(pineapple)}
-                className="relative h-72 sm:h-84 md:h-96 w-full overflow-hidden bg-black/40 flex items-center justify-center cursor-pointer"
-              >
-                <img
-                  src={pineapple?.image || '/gpt-5.png'}
-                  alt=""
-                  aria-hidden="true"
-                  className="absolute inset-0 w-full h-full object-cover blur-xl opacity-35 scale-110 pointer-events-none"
-                />
-                <div className="absolute inset-0 bg-[#302616]/40 pointer-events-none" />
-
-                <img
-                  src={pineapple?.image || '/gpt-5.png'}
-                  alt={`Miss Nous Pineapple intimate lubricant delivered in ${location.name} NJ`}
-                  className="relative z-10 max-h-full max-w-full object-contain p-2 sm:p-3 transition-transform duration-700 ease-out group-hover:scale-105"
-                />
-
-                {/* Diagonal Corner Ribbon (Discounted Offer) - Large & Seamless */}
-                <div className="absolute top-[60px] sm:top-[68px] left-[60px] sm:left-[68px] -translate-x-1/2 -translate-y-1/2 -rotate-45 w-[290px] sm:w-[330px] py-2 sm:py-2.5 bg-gradient-to-r from-[#501525] via-[#A84260] to-[#501525] text-[#FFF9F5] font-sans text-xs sm:text-[13px] font-extrabold uppercase tracking-wider shadow-[0_6px_20px_rgba(0,0,0,0.65)] border-y-2 border-[#E8D3A5]/60 flex items-center justify-center gap-2 leading-none pointer-events-none z-20">
-                  <Sparkles className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-[#E8D3A5] flex-shrink-0" />
-                  <span className="whitespace-nowrap">Discounted Offer</span>
-                </div>
-
-                <div className="absolute top-3 right-3 sm:top-4 sm:right-4 flex flex-col sm:flex-row items-end sm:items-center gap-1.5 sm:gap-2 z-20">
-                  <span className="px-2.5 sm:px-3 py-1 rounded-full bg-[#D4AF6A] text-[#2B2225] text-[10px] sm:text-[11px] font-bold uppercase tracking-wider shadow-lg border border-white/20">
-                    Pineapple Edition
-                  </span>
-                  <span className="px-2 sm:px-3 py-0.5 sm:py-1 rounded-full bg-black/60 backdrop-blur-md text-[#E8D3A5] text-[10px] sm:text-[11px] font-bold border border-white/10">
-                    100ml
-                  </span>
-                </div>
+                className="absolute inset-0 z-[1] cursor-pointer"
+                aria-label={`View Miss Nous Pineapple in ${location.name}`}
+              />
+              <div className="absolute top-[60px] sm:top-[68px] left-[60px] sm:left-[68px] -translate-x-1/2 -translate-y-1/2 -rotate-45 w-[290px] sm:w-[330px] py-2 sm:py-2.5 bg-gradient-to-r from-[#501525] via-[#A84260] to-[#501525] text-[#FFF9F5] font-sans text-xs sm:text-[13px] font-extrabold uppercase tracking-wider shadow-[0_6px_20px_rgba(0,0,0,0.65)] border-y-2 border-[#E8D3A5]/60 flex items-center justify-center gap-2 leading-none pointer-events-none z-20">
+                <Sparkles className="w-4 h-4 text-[#E8D3A5] flex-shrink-0" />
+                <span className="whitespace-nowrap">Discounted Offer</span>
+              </div>
+              <div className="absolute top-4 right-4 flex items-center gap-2 z-20 pointer-events-none">
+                <span className="px-3 py-1 rounded-full bg-[#D4AF6A] text-[#2B2225] text-[11px] font-bold uppercase tracking-wider shadow-lg">
+                  Pineapple
+                </span>
+                <span className="px-3 py-1 rounded-full bg-black/60 backdrop-blur-md text-[#E8D3A5] text-[11px] font-bold">
+                  100ml
+                </span>
               </div>
 
-              {/* Card Body */}
-              <div className="p-6 sm:p-8 flex-1 flex flex-col justify-between space-y-5 text-white">
+              <div className="relative z-10 p-6 sm:p-8 space-y-5 text-white">
                 <div className="space-y-2.5">
                   <span className="text-[11px] font-bold uppercase tracking-widest text-[#E8D3A5]">
                     Flavored intimate lubricant (100ml)
@@ -708,97 +693,22 @@ export default function LocationCityPage({
             </p>
           </div>
 
-          {/* 4 Icon Tiles from shared blocks */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6">
-            {SHARED_CITY_BLOCKS.ingredientsInfo.iconTiles.map((tile, idx) => {
-              const icons = [ShieldCheck, Droplets, Heart, Leaf];
-              const Icon = icons[idx % icons.length];
-              return (
-                <div
-                  key={idx}
-                  className="p-5 sm:p-6 rounded-2xl sm:rounded-3xl bg-white border border-[#F7D6DF] shadow-sm hover:shadow-md hover:border-[#9E3F5C]/30 transition-all flex flex-col items-center text-center space-y-2.5"
-                >
-                  <div className="w-12 h-12 rounded-2xl bg-[#FDF2F5] flex items-center justify-center text-[#9E3F5C]">
-                    <Icon className="w-6 h-6" />
-                  </div>
-                  <h4 className="font-serif font-bold text-sm sm:text-base text-[#2B2225]">
-                    {tile.title}
-                  </h4>
-                  <p className="text-xs text-[#5A4B50]">{tile.line}</p>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* 3 Ingredient Cards + Studio Purity Showcase Card */}
-          <div className="grid lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
-            {/* Left Column (7 cols): 3 Ingredient Cards */}
-            <div className="lg:col-span-7 flex flex-col space-y-4">
-              {SHARED_CITY_BLOCKS.ingredientsInfo.ingredientCards.map((card, idx) => (
-                <div key={idx} className="p-6 sm:p-7 rounded-3xl bg-white border border-[#F7D6DF] shadow-luxury space-y-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-full bg-[#FDF2F5] text-[#9E3F5C] flex items-center justify-center font-bold text-sm border border-[#F7D6DF]">
-                      {card.num}
-                    </div>
-                    <div>
-                      <h3 className="font-serif text-lg sm:text-xl font-bold text-[#2B2225]">
-                        {card.heading}
-                      </h3>
-                      <p className="text-xs text-[#9E3F5C] font-semibold uppercase tracking-wider">
-                        {card.subheading}
-                      </p>
-                    </div>
-                  </div>
-                  <p className="text-xs sm:text-sm text-[#5A4B50] leading-relaxed pt-1">
-                    {card.points}
-                  </p>
+          <div className="grid lg:grid-cols-2 gap-8 lg:gap-12 items-start">
+            <div className="space-y-4">
+              {SHARED_CITY_BLOCKS.ingredientsInfo.ingredientCards.map((card) => (
+                <div key={card.heading} className="p-6 rounded-3xl bg-white border border-[#F7D6DF] shadow-sm space-y-2">
+                  <p className="text-xs font-bold uppercase tracking-widest text-[#9E3F5C]">{card.subheading}</p>
+                  <h3 className="font-serif text-xl font-bold text-[#2B2225]">{card.heading}</h3>
+                  <p className="text-sm text-[#5A4B50] leading-relaxed">{card.points}</p>
                 </div>
               ))}
             </div>
-
-            {/* Right Column (5 cols): Dark Side Card */}
-            <div className="lg:col-span-5 flex flex-col">
-              <div className="relative flex-1 rounded-[2.5rem] overflow-hidden bg-gradient-to-b from-[#2B2225] via-[#381622] to-[#1E1618] text-white p-7 sm:p-9 border border-[#E8D3A5]/30 shadow-2xl flex flex-col justify-between">
-                <div className="relative z-10 space-y-2">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-[#E8D3A5]">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    {SHARED_CITY_BLOCKS.ingredientsInfo.darkCard.eyebrow}
-                  </span>
-                  <h3 className="font-serif text-2xl sm:text-3xl font-bold leading-tight">
-                    {SHARED_CITY_BLOCKS.ingredientsInfo.darkCard.heading}
-                  </h3>
-                  <p className="text-xs sm:text-sm text-[#F7D6DF]/80 leading-relaxed">
-                    {SHARED_CITY_BLOCKS.ingredientsInfo.darkCard.text}
-                  </p>
-                </div>
-
-                {/* Visual Image Showcase */}
-                <div className="relative z-10 my-6 flex items-center justify-center">
-                  <div className="relative w-full max-w-[300px] aspect-[1024/935] rounded-3xl bg-white/5 border border-white/10 flex items-center justify-center p-3 shadow-inner overflow-hidden">
-                    <img
-                      src={PURITY_TRANSPARENCY_IMAGE}
-                      alt={`Miss Nous ingredient transparency and sealed freshness for ${location.name}`}
-                      className="w-full h-full object-contain drop-shadow-[0_20px_40px_rgba(0,0,0,0.8)] hover:scale-105 transition-transform duration-500"
-                    />
-                  </div>
-                </div>
-
-                {/* Ticks and Button */}
-                <div className="relative z-10 pt-4 border-t border-white/15 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between text-xs font-semibold text-[#E8D3A5] gap-2">
-                    {SHARED_CITY_BLOCKS.ingredientsInfo.darkCard.ticks.map((tick, i) => (
-                      <span key={i}>✓ {tick}</span>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => document.getElementById('loc-shop')?.scrollIntoView({ behavior: 'smooth' })}
-                    className="w-full py-3 rounded-full bg-gradient-to-r from-[#9E3F5C] to-[#832e47] text-white font-sans text-xs uppercase tracking-wider font-bold shadow-pink-glow hover:opacity-95 transition-opacity cursor-pointer"
-                  >
-                    {SHARED_CITY_BLOCKS.ingredientsInfo.darkCard.buttonText}
-                  </button>
-                </div>
-              </div>
+            <div className="rounded-[2rem] overflow-hidden border border-[#F7D6DF] bg-white shadow-sm">
+              <img
+                src={strawberry?.image || '/jpt-6.jpeg'}
+                alt={`Miss Nous Strawberry lubricant for ${location.name}`}
+                className="w-full h-[420px] sm:h-[480px] object-cover"
+              />
             </div>
           </div>
         </div>
@@ -934,126 +844,13 @@ export default function LocationCityPage({
         </div>
       </section>
 
-      {/* ─────────────────────────────────────────────────────────────
-          9. CUSTOMER REVIEWS
-      ───────────────────────────────────────────────────────────── */}
-      <section className="py-16 sm:py-20 px-4 sm:px-8 lg:px-16 bg-[#FFF9F5]">
-        <div className="max-w-7xl mx-auto space-y-10">
-          <div className="text-center space-y-2 max-w-2xl mx-auto">
-            <span className="text-xs font-bold uppercase tracking-widest text-[#9E3F5C]">Client Reviews</span>
-            <h2 className="font-serif text-3xl sm:text-4xl font-bold text-[#2B2225]">
-              Real Customer Feedback
-            </h2>
-            <p className="text-sm text-[#5A4B50]">
-              {cityData.reviewsIntro}
-            </p>
-          </div>
+      <TestimonialsSection />
 
-          <div className="grid md:grid-cols-3 gap-6">
-            {[
-              {
-                name: 'Verified Client',
-                badge: `Customer in ${location.name}, NJ`,
-                quote: `Fast delivery and the package was 100% plain and discreet. The strawberry flavor is light, subtle, and rinses completely clean with water.`,
-              },
-              {
-                name: 'Verified Client',
-                badge: `Customer in ${location.name}, NJ`,
-                quote: `The gentle pH 4.5 water base feels so comfortable on sensitive skin. Zero stickiness or residue on sheets. Very happy with Miss Nous.`,
-              },
-              {
-                name: 'Verified Client',
-                badge: `Customer in ${location.name}, NJ`,
-                quote: `Shipped promptly from Newark. Neutral billing and complete privacy as promised. Condom-safe and feels silky smooth throughout.`,
-              },
-            ].map((rev, idx) => (
-              <div key={idx} className="p-6 rounded-3xl bg-white border border-[#F7D6DF] shadow-sm flex flex-col justify-between space-y-4">
-                <div className="space-y-3">
-                  <div className="flex items-center gap-1 text-[#D4AF6A]">
-                    {[...Array(5)].map((_, i) => (
-                      <Star key={i} className="w-4 h-4 fill-current" />
-                    ))}
-                  </div>
-                  <p className="text-xs sm:text-sm text-[#2B2225] italic leading-relaxed">
-                    "{rev.quote}"
-                  </p>
-                </div>
-                <div className="pt-3 border-t border-[#F7D6DF]/60">
-                  <p className="font-serif font-bold text-sm text-[#2B2225]">{rev.name}</p>
-                  <p className="text-[11px] text-[#7A6B70]">{rev.badge}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ─────────────────────────────────────────────────────────────
-          10. CITY-SPECIFIC FAQS – Exact 6 Questions & Answers from docx
-      ───────────────────────────────────────────────────────────── */}
-      <section id="faq" className="py-16 sm:py-24 px-4 sm:px-8 lg:px-16 bg-[#FDF2F5] border-t border-[#F7D6DF]">
-        <div className="max-w-4xl mx-auto space-y-10">
-          <div className="text-center space-y-3 max-w-2xl mx-auto">
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white border border-[#F7D6DF]">
-              <Sparkles className="w-3.5 h-3.5 text-[#9E3F5C]" />
-              <span className="font-sans text-xs font-bold uppercase tracking-[0.25em] text-[#9E3F5C]">
-                Help &amp; Local Info
-              </span>
-            </div>
-            <h2 className="font-serif text-3xl sm:text-4xl lg:text-5xl font-bold text-[#2B2225]">
-              {cityData.faq.heading}
-            </h2>
-            <p className="font-sans text-base text-[#5A4B50] leading-relaxed">
-              {cityData.faq.intro}
-            </p>
-          </div>
-
-          <div className="space-y-3.5">
-            {cityData.faq.items.map((faq, idx) => {
-              const isOpen = openFaqIndex === idx;
-              return (
-                <div
-                  key={idx}
-                  className={`rounded-2xl border transition-all duration-300 overflow-hidden ${
-                    isOpen
-                      ? 'bg-white border-[#9E3F5C]/40 shadow-pink-glow'
-                      : 'bg-white border-[#F7D6DF] hover:border-[#9E3F5C]/30'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setOpenFaqIndex(isOpen ? -1 : idx)}
-                    className="w-full px-5 sm:px-6 py-4.5 sm:py-5 flex items-center justify-between gap-4 text-left font-sans focus:outline-none cursor-pointer"
-                    aria-expanded={isOpen}
-                  >
-                    <span
-                      className={`text-base sm:text-lg font-bold sm:font-semibold transition-colors duration-200 leading-snug ${
-                        isOpen ? 'text-[#9E3F5C]' : 'text-[#2B2225]'
-                      }`}
-                    >
-                      {faq.q}
-                    </span>
-                    <div
-                      className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center flex-shrink-0 transition-transform duration-300 ${
-                        isOpen
-                          ? 'bg-[#FDF2F5] text-[#9E3F5C] rotate-180'
-                          : 'bg-[#FFF9F5] text-[#5A4B50] border border-[#F7D6DF]'
-                      }`}
-                    >
-                      <ChevronDown className="w-4 h-4 sm:w-5 sm:h-5" />
-                    </div>
-                  </button>
-                  {isOpen && (
-                    <div className="px-5 sm:px-6 pb-6 pt-2 text-sm sm:text-base text-[#5A4B50] leading-relaxed border-t border-[#F7D6DF]/40">
-                      {faq.a}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
+      <FaqSection
+        id="loc-faq"
+        faqs={locationFaqs}
+        subtitle={cityData.faq.intro}
+      />
 
       {/* ─────────────────────────────────────────────────────────────
           11. HELPFUL GUIDES
