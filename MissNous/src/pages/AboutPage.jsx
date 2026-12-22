@@ -11,7 +11,7 @@ import image11 from '../assets/image-11.png';
 import image12 from '../assets/image-12.jpeg';
 import image13 from '../assets/image-13.jpeg';
 import image15 from '../assets/image-15.png';
-import image16 from '../assets/image-16.png';
+import image16 from '../assets/image-16.png'; 
 import product1 from '../assets/product-1-rm.png';
 import OrbitImages from '../components/OrbitImages';
  
