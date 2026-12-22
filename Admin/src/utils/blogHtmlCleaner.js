@@ -17,7 +17,7 @@ const GENERIC_IMAGE_NAME_RE =
 /**
  * Derives clean human-readable Alt text from an image filename or URL.
  */
-export function filenameToAltText(input = '', fallback = '') {
+export function filenameToAltText(input = '', fallback = '', { preserveAnyName = false } = {}) {
   if (!input || typeof input !== 'string') return fallback;
   const trimmed = input.trim();
   if (!trimmed || trimmed.startsWith('data:')) return fallback;
@@ -37,7 +37,13 @@ export function filenameToAltText(input = '', fallback = '') {
     .replace(/\s+/g, ' ')
     .trim();
 
-  if (!spaced || !/[a-z]/i.test(spaced) || GENERIC_IMAGE_NAME_RE.test(spaced)) {
+  if (!spaced) return fallback;
+
+  if (preserveAnyName) {
+    if (/^(blob|unnamed)$/i.test(spaced) || !/[a-z0-9]/i.test(spaced)) {
+      return fallback;
+    }
+  } else if (!/[a-z]/i.test(spaced) || GENERIC_IMAGE_NAME_RE.test(spaced)) {
     return fallback;
   }
 
@@ -75,7 +81,8 @@ const findNearestHeadingText = (el, root) => {
 
 const DEFAULT_PASTED_FONT_SIZES = new Set([
   '10pt', '10.5pt', '11pt', '11.5pt', '12pt',
-  '13px', '13.3333px', '14px', '14.6667px', '14.67px', '15px', '16px'
+  '13px', '13.3333px', '14px', '14.6667px', '14.67px', '15px', '16px',
+  '19.2px', '1.2rem'
 ]);
 
 const hasVisibleContent = (el) => {
@@ -236,6 +243,15 @@ export function cleanBlogHtml(rawHtml = '', options = {}) {
     }
     if (!hasVisibleContent(block)) {
       block.remove();
+      return;
+    }
+    // Unwrap <p> wrappers that contain only a single image so spacing stays consistent
+    if (block.tagName === 'P') {
+      const imgs = block.querySelectorAll('img');
+      const textOnly = (block.textContent || '').replace(/[\u00A0\u200B\s]+/g, '');
+      if (imgs.length === 1 && !textOnly) {
+        unwrapElement(block);
+      }
     }
   });
 

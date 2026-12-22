@@ -327,7 +327,7 @@ export default function BlogsPage({
     }
     try {
       const base64 = await compressImage(file, 1400, 1000, 0.8);
-      const autoAlt = filenameToAltText(file.name);
+      const autoAlt = filenameToAltText(file.name, '', { preserveAnyName: true });
       setFormData(prev => ({
         ...prev,
         coverImage: base64,

@@ -73,6 +73,8 @@ export default function RichEditor({
   const [wordCount, setWordCount] = useState(0);
   const [charCount, setCharCount] = useState(0);
   const [inlineImages, setInlineImages] = useState([]);
+  const [selectedImgIndex, setSelectedImgIndex] = useState(null);
+  const [lastAutoImgNotice, setLastAutoImgNotice] = useState('');
 
   // Sync list of inline images & their alt attributes for live inspection/editing
   const syncInlineImages = useCallback(() => {
@@ -215,13 +217,31 @@ export default function RichEditor({
   }, [onChange, saveSelection, detectSelection]);
 
   // Compress uploaded/dropped/pasted image file and auto-fetch Alt text from its filename
-  const insertImageFile = useCallback(async (file) => {
+  const insertImageFile = useCallback(async (file, { fromClipboardPaste = false } = {}) => {
     if (!file || !file.type?.startsWith('image/')) return;
     const base64 = await compressImage(file, 1200, 1200, 0.75);
-    const autoAlt = filenameToAltText(file.name, fallbackAlt || '');
-    const imgHtml = `<img src="${base64}" alt="${escapeHtmlAttr(autoAlt)}" />`;
+    const isAnonClipboardName = fromClipboardPaste && /^(image|blob)\.[a-z0-9]+$/i.test((file.name || '').trim());
+    const autoAlt = filenameToAltText(file.name, fallbackAlt || '', {
+      preserveAnyName: !isAnonClipboardName
+    });
+    const markerAttr = `data-img-insert="${Date.now()}-${Math.random().toString(36).slice(2, 7)}"`;
+    const imgHtml = `<img src="${base64}" alt="${escapeHtmlAttr(autoAlt)}" ${markerAttr} />`;
     insertHtmlAtCaret(imgHtml);
-  }, [fallbackAlt, insertHtmlAtCaret]);
+
+    if (editorRef.current) {
+      const imgs = Array.from(editorRef.current.querySelectorAll('img'));
+      const insertedIdx = imgs.findIndex(el => el.hasAttribute('data-img-insert'));
+      imgs.forEach(el => el.removeAttribute('data-img-insert'));
+      if (insertedIdx >= 0) {
+        setSelectedImgIndex(insertedIdx);
+        if (onChange) onChange(editorRef.current.innerHTML);
+        syncInlineImages();
+      }
+      if (autoAlt) {
+        setLastAutoImgNotice(`Auto-generated from "${file.name}": "${autoAlt}"`);
+      }
+    }
+  }, [fallbackAlt, insertHtmlAtCaret, onChange, syncInlineImages]);
 
   // Intercept paste from clipboard (image files or Google Docs/Word HTML)
   const handlePaste = async (e) => {
@@ -233,7 +253,7 @@ export default function RichEditor({
       e.preventDefault();
       try {
         for (const f of clipboardFiles) {
-          await insertImageFile(f);
+          await insertImageFile(f, { fromClipboardPaste: true });
         }
       } catch (err) {
         console.error('Clipboard image paste error:', err);
@@ -688,10 +708,10 @@ export default function RichEditor({
           onMouseDown={(e) => {
             e.preventDefault();
             saveSelection();
-            fileInputRef.current?.click();
           }}
+          onClick={() => fileInputRef.current?.click()}
           className="p-1.5 rounded-lg hover:bg-white hover:text-[#9E3F5C] transition-colors cursor-pointer"
-          title="Insert Inline Image"
+          title="Insert Inline Image (Alt text auto-generated from filename)"
         >
           <ImageIcon className="w-4 h-4" />
         </button>
@@ -745,6 +765,46 @@ export default function RichEditor({
         </button>
       </div>
 
+      {/* ─── Sticky Selected Image Alt Editor (Opens automatically on upload or clicking any image) ─── */}
+      {selectedImgIndex !== null && inlineImages[selectedImgIndex] && (
+        <div className="px-3.5 py-2.5 bg-[#FFF9F5] border-b border-[#F7D6DF] flex flex-wrap items-center gap-3">
+          <img
+            src={inlineImages[selectedImgIndex].src}
+            alt={inlineImages[selectedImgIndex].alt || `Image ${selectedImgIndex + 1}`}
+            className="w-9 h-9 rounded-lg object-cover border border-[#9E3F5C]/40 flex-shrink-0"
+          />
+          <div className="flex-1 min-w-[200px]">
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <span className="text-[11px] font-bold text-[#9E3F5C]">
+                Image #{selectedImgIndex + 1} Alt Text (SEO)
+              </span>
+              {lastAutoImgNotice && (
+                <span className="text-[10px] text-emerald-700 font-medium truncate max-w-xs">
+                  {lastAutoImgNotice}
+                </span>
+              )}
+            </div>
+            <input
+              type="text"
+              value={inlineImages[selectedImgIndex].alt}
+              onChange={(e) => handleUpdateInlineAlt(selectedImgIndex, e.target.value)}
+              placeholder="Auto-generated from filename — edit manually here anytime..."
+              className="w-full px-3 py-1.5 rounded-lg border border-[#F7D6DF] bg-white text-xs text-[#2B2225] focus:outline-none focus:border-[#9E3F5C] focus:ring-1 focus:ring-[#9E3F5C]"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedImgIndex(null);
+              setLastAutoImgNotice('');
+            }}
+            className="px-3 py-1.5 rounded-lg bg-[#9E3F5C] text-white text-[11px] font-bold hover:bg-[#7C2F47] transition-colors cursor-pointer"
+          >
+            Done
+          </button>
+        </div>
+      )}
+
       {/* ─── Editable Article Body ─── */}
       <div
         ref={editorRef}
@@ -759,11 +819,23 @@ export default function RichEditor({
         onDrop={handleDrop}
         onKeyUp={detectSelection}
         onMouseUp={detectSelection}
-        onClick={detectSelection}
+        onClick={(e) => {
+          detectSelection();
+          if (e.target && e.target.tagName === 'IMG' && editorRef.current) {
+            const imgs = Array.from(editorRef.current.querySelectorAll('img'));
+            const idx = imgs.indexOf(e.target);
+            if (idx >= 0) {
+              setSelectedImgIndex(idx);
+              setLastAutoImgNotice('');
+            }
+          } else {
+            setSelectedImgIndex(null);
+          }
+        }}
         onFocus={detectSelection}
         style={{ minHeight }}
         data-placeholder={placeholder}
-        className="blog-article-content p-4 sm:p-6 text-[#2B2225] font-sans focus:outline-none overflow-y-auto max-h-[620px]"
+        className="blog-article-content p-4 sm:p-6 text-[#2B2225] font-sans focus:outline-none overflow-y-auto max-h-[620px] [&_img]:cursor-pointer hover:[&_img]:ring-2 hover:[&_img]:ring-[#9E3F5C]/50"
       />
 
       {/* ─── Bottom Status & Node Breadcrumb ─── */}
