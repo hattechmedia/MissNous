@@ -11,6 +11,68 @@ const BLOCK_TAGS = new Set([
 
 const HEADING_TAGS = new Set(['H1', 'H2', 'H3', 'H4', 'H5', 'H6']);
 
+const GENERIC_IMAGE_NAME_RE =
+  /^(img|image|photo|pic|picture|download|untitled|unnamed|blob|gpt|screenshot|screen[\s_-]*shot|whatsapp[\s_-]*image)[\s_\-()0-9]*$/i;
+
+/**
+ * Derives clean human-readable Alt text from an image filename or URL.
+ */
+export function filenameToAltText(input = '', fallback = '') {
+  if (!input || typeof input !== 'string') return fallback;
+  const trimmed = input.trim();
+  if (!trimmed || trimmed.startsWith('data:')) return fallback;
+
+  const noQuery = trimmed.split(/[?#]/)[0];
+  const lastSegment = noQuery.split(/[\\/]/).pop() || '';
+  let decoded = lastSegment;
+  try {
+    decoded = decodeURIComponent(lastSegment);
+  } catch (e) {}
+
+  const withoutExt = decoded
+    .replace(/\.[a-z0-9]{2,5}$/i, '')
+    .replace(/\s*\(\d+\)\s*$/, '');
+  const spaced = withoutExt
+    .replace(/[-_+]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!spaced || !/[a-z]/i.test(spaced) || GENERIC_IMAGE_NAME_RE.test(spaced)) {
+    return fallback;
+  }
+
+  return /^[a-z]/.test(spaced)
+    ? spaced.charAt(0).toUpperCase() + spaced.slice(1)
+    : spaced;
+}
+
+const findNearestHeadingText = (el, root) => {
+  let anchor = el;
+  while (anchor && anchor.parentElement && anchor.parentElement !== root && anchor.parentElement.tagName === 'P') {
+    anchor = anchor.parentElement;
+  }
+  let next = anchor?.nextElementSibling;
+  for (let i = 0; i < 3 && next; i++, next = next.nextElementSibling) {
+    if (HEADING_TAGS.has(next.tagName)) {
+      const txt = (next.textContent || '').replace(/\s+/g, ' ').trim();
+      if (txt) return txt;
+    }
+    const innerH = next.querySelector?.('h1, h2, h3, h4, h5, h6');
+    if (innerH) {
+      const txt = (innerH.textContent || '').replace(/\s+/g, ' ').trim();
+      if (txt) return txt;
+    }
+  }
+  let prev = anchor?.previousElementSibling;
+  for (let i = 0; i < 4 && prev; i++, prev = prev.previousElementSibling) {
+    if (HEADING_TAGS.has(prev.tagName)) {
+      const txt = (prev.textContent || '').replace(/\s+/g, ' ').trim();
+      if (txt) return txt;
+    }
+  }
+  return '';
+};
+
 const DEFAULT_PASTED_FONT_SIZES = new Set([
   '10pt', '10.5pt', '11pt', '11.5pt', '12pt',
   '13px', '13.3333px', '14px', '14.6667px', '14.67px', '15px', '16px'
@@ -109,7 +171,7 @@ const cleanElementStyles = (el) => {
   }
 };
 
-export function cleanBlogHtml(rawHtml = '') {
+export function cleanBlogHtml(rawHtml = '', options = {}) {
   if (!rawHtml || typeof rawHtml !== 'string') return '';
   if (typeof window === 'undefined' || typeof DOMParser === 'undefined') return rawHtml;
 
@@ -211,6 +273,39 @@ export function cleanBlogHtml(rawHtml = '') {
     }
   });
   flushBuffer(null);
+
+  // 7. Ensure inline images preserve or derive clean Alt text from filename / context
+  const { fallbackAlt = '', autoFillMissingAlt = false } = options || {};
+  Array.from(root.querySelectorAll('img')).forEach((img, index) => {
+    const currentAlt = (img.getAttribute('alt') || '').trim();
+    if (currentAlt) return;
+
+    const attrFallback = (img.getAttribute('title') || img.getAttribute('aria-label') || '').trim();
+    if (attrFallback) {
+      img.setAttribute('alt', attrFallback);
+      return;
+    }
+
+    const fromFilenameAttr = filenameToAltText(img.getAttribute('data-filename') || '');
+    if (fromFilenameAttr) {
+      img.setAttribute('alt', fromFilenameAttr);
+      return;
+    }
+
+    const fromSrc = filenameToAltText(img.getAttribute('src') || '');
+    if (fromSrc) {
+      img.setAttribute('alt', fromSrc);
+      return;
+    }
+
+    if (autoFillMissingAlt) {
+      const nearestHeading = index === 0 ? '' : findNearestHeadingText(img, root);
+      const resolvedFallback = nearestHeading || fallbackAlt || '';
+      if (resolvedFallback) {
+        img.setAttribute('alt', resolvedFallback);
+      }
+    }
+  });
 
   return root.innerHTML.trim();
 }

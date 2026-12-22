@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import RichEditor from '../../components/RichEditor';
 import { compressImage } from '../../utils/imageCompressor';
-import { cleanBlogHtml } from '../../utils/blogHtmlCleaner';
+import { cleanBlogHtml, filenameToAltText } from '../../utils/blogHtmlCleaner';
 import DOMPurify from 'dompurify';
 import api from '../../services/api';
 
@@ -164,13 +164,20 @@ export default function BlogsPage({
     const catName = blog.category || blogCategories[0]?.name || '';
     const catSlug = blog.categorySlug || slugify(catName);
 
+    const initialFallbackAlt =
+      (blog.coverImageAlt || '').trim() ||
+      filenameToAltText(blog.coverImage) ||
+      (blog.title || '').trim();
+
     setFormData({
       title: blog.title || '',
       slug: blog.slug || '',
       excerpt: blog.excerpt || '',
-      content: blog.content ? cleanBlogHtml(blog.content) : '',
+      content: blog.content
+        ? cleanBlogHtml(blog.content, { fallbackAlt: initialFallbackAlt, autoFillMissingAlt: true })
+        : '',
       coverImage: blog.coverImage || '/gpt-8.jpeg',
-      coverImageAlt: blog.coverImageAlt || '',
+      coverImageAlt: initialFallbackAlt,
       category: catName,
       categorySlug: catSlug,
       tags: Array.isArray(blog.tags) ? blog.tags : [],
@@ -194,12 +201,16 @@ export default function BlogsPage({
     try {
       const fullBlog = await api.get(`/blogs/${blog._id || blog.slug}`);
       if (fullBlog && fullBlog.content) {
+        const fetchedFallbackAlt =
+          (fullBlog.coverImageAlt || '').trim() ||
+          filenameToAltText(fullBlog.coverImage) ||
+          (fullBlog.title || '').trim();
         setFormData(prev => ({
           ...prev,
-          content: cleanBlogHtml(fullBlog.content),
+          content: cleanBlogHtml(fullBlog.content, { fallbackAlt: fetchedFallbackAlt, autoFillMissingAlt: true }),
           excerpt: fullBlog.excerpt !== undefined ? fullBlog.excerpt : prev.excerpt,
           coverImage: fullBlog.coverImage || prev.coverImage,
-          coverImageAlt: fullBlog.coverImageAlt !== undefined ? fullBlog.coverImageAlt : prev.coverImageAlt,
+          coverImageAlt: fetchedFallbackAlt || prev.coverImageAlt,
           category: fullBlog.category || prev.category,
           categorySlug: fullBlog.categorySlug || prev.categorySlug,
           author: fullBlog.author || prev.author,
@@ -307,15 +318,35 @@ export default function BlogsPage({
     }
   }, [formData.content]);
 
+  // Process & compress Cover Image and automatically extract Alt text from filename
+  const processCoverFile = async (file) => {
+    if (!file) return;
+    if (!file.type?.startsWith('image/')) {
+      showToast?.('Please select a valid image file.');
+      return;
+    }
+    try {
+      const base64 = await compressImage(file, 1400, 1000, 0.8);
+      const autoAlt = filenameToAltText(file.name);
+      setFormData(prev => ({
+        ...prev,
+        coverImage: base64,
+        coverImageAlt: autoAlt || prev.coverImageAlt || prev.title || ''
+      }));
+      if (autoAlt) {
+        showToast?.(`Cover image uploaded & Alt text fetched: "${autoAlt}"`);
+      }
+    } catch (err) {
+      showToast?.('Failed to compress image.');
+    }
+  };
+
   // Handle Cover Image Upload
   const handleCoverUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const base64 = await compressImage(file, 1400, 1000, 0.8);
-      setFormData(prev => ({ ...prev, coverImage: base64 }));
-    } catch (err) {
-      showToast?.('Failed to compress image.');
+      await processCoverFile(file);
     } finally {
       e.target.value = '';
     }
@@ -346,7 +377,15 @@ export default function BlogsPage({
       showToast?.('Please enter an article title.');
       return;
     }
-    const cleanedContent = cleanBlogHtml(formData.content || '');
+    const resolvedCoverAlt =
+      (formData.coverImageAlt || '').trim() ||
+      filenameToAltText(formData.coverImage) ||
+      formData.title.trim();
+
+    const cleanedContent = cleanBlogHtml(formData.content || '', {
+      fallbackAlt: resolvedCoverAlt,
+      autoFillMissingAlt: true
+    });
     if (!cleanedContent.trim()) {
       showToast?.('Please enter article content.');
       return;
@@ -354,6 +393,7 @@ export default function BlogsPage({
 
     const payload = {
       ...formData,
+      coverImageAlt: resolvedCoverAlt,
       content: cleanedContent
     };
 
@@ -407,8 +447,16 @@ export default function BlogsPage({
     const previewCtaTitle = previewBlog.ctaTitle || 'Experience Pure Botanical Intimate Care';
     const previewCtaDescription = previewBlog.ctaDescription || 'Explore our organic, pH 4.5 balanced water-based lubricants crafted for gentle comfort.';
     const previewCtaButtonText = previewBlog.ctaButtonText || 'Shop Miss Nous';
+    const previewCoverAlt =
+      previewBlog.coverImageAlt ||
+      filenameToAltText(previewBlog.coverImage) ||
+      previewBlog.title;
     const cleanedPreviewHtml = cleanBlogHtml(
-      Array.isArray(previewBlog.content) ? previewBlog.content.map(p => `<p>${p}</p>`).join('') : (previewBlog.content || '')
+      Array.isArray(previewBlog.content) ? previewBlog.content.map(p => `<p>${p}</p>`).join('') : (previewBlog.content || ''),
+      {
+        fallbackAlt: previewCoverAlt,
+        autoFillMissingAlt: true
+      }
     );
 
     return (
@@ -436,7 +484,7 @@ export default function BlogsPage({
           <div className="relative h-72 sm:h-96 w-full overflow-hidden bg-[#2B2225]">
             <img
               src={previewBlog.coverImage || '/gpt-8.jpeg'}
-              alt={previewBlog.coverImageAlt || previewBlog.title}
+              alt={previewCoverAlt}
               className="w-full h-full object-cover object-center opacity-70"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-[#2B2225]/85 via-[#2B2225]/40 to-transparent"></div>
@@ -460,7 +508,9 @@ export default function BlogsPage({
 
             <div
               className="blog-article-content"
-              dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(cleanedPreviewHtml) }}
+              dangerouslySetInnerHTML={{
+                __html: DOMPurify.sanitize(cleanedPreviewHtml, { ADD_ATTR: ['alt', 'title'] })
+              }}
             />
 
             {showPreviewCta && (
@@ -653,6 +703,7 @@ export default function BlogsPage({
               <RichEditor
                 value={formData.content}
                 onChange={(html) => setFormData(prev => ({ ...prev, content: html }))}
+                fallbackAlt={formData.coverImageAlt || formData.title}
                 placeholder="Write your article story here... You can add headings, bold/italic text, lists, quotes, and inline images."
                 minHeight="380px"
               />
@@ -1014,13 +1065,23 @@ export default function BlogsPage({
                 Featured Image
               </label>
 
-              {/* Image Preview Box */}
-              <div className="relative aspect-[16/10] rounded-2xl overflow-hidden border-2 border-dashed border-[#F7D6DF] bg-[#FDF2F5] group flex items-center justify-center">
+              {/* Image Preview Box (click or drag-and-drop photo; filename auto-populates Alt text) */}
+              <div
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  const file = e.dataTransfer?.files?.[0];
+                  if (file && file.type?.startsWith('image/')) {
+                    e.preventDefault();
+                    processCoverFile(file);
+                  }
+                }}
+                className="relative aspect-[16/10] rounded-2xl overflow-hidden border-2 border-dashed border-[#F7D6DF] bg-[#FDF2F5] group flex items-center justify-center"
+              >
                 {formData.coverImage ? (
                   <>
                     <img
                       src={formData.coverImage}
-                      alt="Cover Preview"
+                      alt={formData.coverImageAlt || formData.title || 'Cover Preview'}
                       className="w-full h-full object-cover"
                     />
                     <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
@@ -1047,8 +1108,8 @@ export default function BlogsPage({
                     className="p-6 text-center cursor-pointer hover:opacity-80 transition-opacity"
                   >
                     <ImageIcon className="w-10 h-10 text-[#A09095] mx-auto mb-2" />
-                    <p className="text-xs font-bold text-[#9E3F5C]">Click to upload cover photo</p>
-                    <p className="text-[10px] text-[#A09095] mt-1">JPEG, PNG, WebP (auto-compressed)</p>
+                    <p className="text-xs font-bold text-[#9E3F5C]">Click or drop cover photo</p>
+                    <p className="text-[10px] text-[#A09095] mt-1">Alt text auto-fetches from image name</p>
                   </div>
                 )}
               </div>
@@ -1065,17 +1126,17 @@ export default function BlogsPage({
               <div className="space-y-1.5 pt-1">
                 <label className="block text-xs font-semibold text-[#2B2225] flex items-center justify-between">
                   <span>Cover Image Alt Text</span>
-                  <span className="text-[10px] text-[#9E3F5C] font-normal uppercase tracking-wider">SEO & Accessibility</span>
+                  <span className="text-[10px] text-[#9E3F5C] font-normal uppercase tracking-wider">Auto from Image Name</span>
                 </label>
                 <input
                   type="text"
                   value={formData.coverImageAlt}
                   onChange={(e) => setFormData(prev => ({ ...prev, coverImageAlt: e.target.value }))}
-                  placeholder="e.g. Luxurious silk pillowcase in blush pink"
+                  placeholder="Auto-fetched from uploaded image filename (or type custom alt)"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-[#F7D6DF] bg-white text-xs text-[#2B2225] placeholder:text-[#A09095] focus:outline-none focus:border-[#9E3F5C] focus:ring-1 focus:ring-[#9E3F5C] transition-all"
                 />
                 <p className="text-[10px] text-[#A09095] leading-relaxed">
-                  Alt text describes the image for screen readers and helps your blog rank in Google Image searches.
+                  Automatically fetched from your uploaded image file name. You can also customize it manually for SEO.
                 </p>
               </div>
             </div>
@@ -1393,7 +1454,7 @@ export default function BlogsPage({
                         <div className="w-14 h-12 rounded-xl overflow-hidden bg-gray-100 flex-shrink-0 border border-[#F7D6DF]">
                           <img
                             src={blog.coverImage || '/gpt-8.jpeg'}
-                            alt={blog.title}
+                            alt={blog.coverImageAlt || filenameToAltText(blog.coverImage) || blog.title}
                             className="w-full h-full object-cover"
                           />
                         </div>

@@ -19,10 +19,18 @@ import {
   AlignCenter,
   AlignRight,
   Type,
-  Sparkles
+  Sparkles,
+  Wand2
 } from 'lucide-react';
 import { compressImage } from '../utils/imageCompressor';
-import { cleanBlogHtml } from '../utils/blogHtmlCleaner';
+import { cleanBlogHtml, filenameToAltText } from '../utils/blogHtmlCleaner';
+
+const escapeHtmlAttr = (str = '') =>
+  String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 
 const BLOCK_OPTIONS = [
   { value: 'p', label: 'Paragraph (P)', tagDisplay: 'P' },
@@ -46,7 +54,8 @@ export default function RichEditor({
   value = '',
   onChange,
   placeholder = 'Write your article here...',
-  minHeight = '360px'
+  minHeight = '360px',
+  fallbackAlt = ''
 }) {
   const editorRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -63,6 +72,26 @@ export default function RichEditor({
   const [isListOl, setIsListOl] = useState(false);
   const [wordCount, setWordCount] = useState(0);
   const [charCount, setCharCount] = useState(0);
+  const [inlineImages, setInlineImages] = useState([]);
+
+  // Sync list of inline images & their alt attributes for live inspection/editing
+  const syncInlineImages = useCallback(() => {
+    if (!editorRef.current) return;
+    const imgs = Array.from(editorRef.current.querySelectorAll('img')).map((img, index) => ({
+      index,
+      src: img.getAttribute('src') || '',
+      alt: img.getAttribute('alt') || ''
+    }));
+    setInlineImages((prev) => {
+      if (
+        prev.length === imgs.length &&
+        prev.every((p, i) => p.src === imgs[i].src && p.alt === imgs[i].alt)
+      ) {
+        return prev;
+      }
+      return imgs;
+    });
+  }, []);
 
   // Sync incoming value to editor contentEditable
   useEffect(() => {
@@ -74,23 +103,9 @@ export default function RichEditor({
           editorRef.current.innerHTML = targetHtml;
         }
       }
+      syncInlineImages();
     }
-  }, [value]);
-
-  // Intercept paste from Google Docs / Word to strip inline font-size/line-height/spacer bloat
-  const handlePaste = (e) => {
-    const htmlData = e.clipboardData?.getData('text/html');
-    if (htmlData && (htmlData.includes('docs-internal-guid') || htmlData.includes('11pt') || htmlData.includes('mso-'))) {
-      e.preventDefault();
-      const cleaned = cleanBlogHtml(htmlData);
-      document.execCommand('insertHTML', false, cleaned);
-      if (editorRef.current && onChange) {
-        onChange(editorRef.current.innerHTML);
-      }
-      saveSelection();
-      detectSelection();
-    }
-  };
+  }, [value, syncInlineImages]);
 
   // Save current selection range so buttons/prompts never drop cursor
   const saveSelection = useCallback(() => {
@@ -121,6 +136,7 @@ export default function RichEditor({
     setCharCount(text.length);
     const words = text.trim() ? text.trim().split(/\s+/).filter(Boolean).length : 0;
     setWordCount(words);
+    syncInlineImages();
 
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0) return;
@@ -157,7 +173,100 @@ export default function RichEditor({
       setIsListUl(document.queryCommandState('insertUnorderedList'));
       setIsListOl(document.queryCommandState('insertOrderedList'));
     } catch (e) {}
-  }, [saveSelection]);
+  }, [saveSelection, syncInlineImages]);
+
+  // Insert HTML safely at current/saved caret or end of editor
+  const insertHtmlAtCaret = useCallback((html) => {
+    if (!editorRef.current || !html) return;
+    editorRef.current.focus();
+
+    const sel = window.getSelection();
+    if (
+      savedRangeRef.current &&
+      editorRef.current.contains(savedRangeRef.current.commonAncestorContainer)
+    ) {
+      sel.removeAllRanges();
+      sel.addRange(savedRangeRef.current);
+    } else if (!sel || sel.rangeCount === 0 || !editorRef.current.contains(sel.anchorNode)) {
+      const range = document.createRange();
+      range.selectNodeContents(editorRef.current);
+      range.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+
+    let executed = false;
+    try {
+      executed = document.execCommand('insertHTML', false, html);
+    } catch (err) {}
+
+    if (!executed && sel && sel.rangeCount > 0) {
+      const range = sel.getRangeAt(0);
+      const frag = range.createContextualFragment(html);
+      range.deleteContents();
+      range.insertNode(frag);
+    }
+
+    if (onChange) {
+      onChange(editorRef.current.innerHTML);
+    }
+    saveSelection();
+    detectSelection();
+  }, [onChange, saveSelection, detectSelection]);
+
+  // Compress uploaded/dropped/pasted image file and auto-fetch Alt text from its filename
+  const insertImageFile = useCallback(async (file) => {
+    if (!file || !file.type?.startsWith('image/')) return;
+    const base64 = await compressImage(file, 1200, 1200, 0.75);
+    const autoAlt = filenameToAltText(file.name, fallbackAlt || '');
+    const imgHtml = `<img src="${base64}" alt="${escapeHtmlAttr(autoAlt)}" />`;
+    insertHtmlAtCaret(imgHtml);
+  }, [fallbackAlt, insertHtmlAtCaret]);
+
+  // Intercept paste from clipboard (image files or Google Docs/Word HTML)
+  const handlePaste = async (e) => {
+    const clipboardFiles = Array.from(e.clipboardData?.files || []).filter(f => f.type?.startsWith('image/'));
+    const htmlData = e.clipboardData?.getData('text/html') || '';
+    const htmlWithoutSingleImg = htmlData.replace(/<img[^>]*>/gi, '').replace(/<[^>]*>/g, '').trim();
+
+    if (clipboardFiles.length > 0 && !htmlWithoutSingleImg) {
+      e.preventDefault();
+      try {
+        for (const f of clipboardFiles) {
+          await insertImageFile(f);
+        }
+      } catch (err) {
+        console.error('Clipboard image paste error:', err);
+      }
+      return;
+    }
+
+    if (
+      htmlData &&
+      (htmlData.includes('docs-internal-guid') ||
+        htmlData.includes('11pt') ||
+        htmlData.includes('mso-') ||
+        /<img/i.test(htmlData))
+    ) {
+      e.preventDefault();
+      const cleaned = cleanBlogHtml(htmlData, { fallbackAlt });
+      insertHtmlAtCaret(cleaned);
+    }
+  };
+
+  // Intercept drag-and-drop image files and fetch Alt text from filename
+  const handleDrop = async (e) => {
+    const files = Array.from(e.dataTransfer?.files || []).filter(f => f.type?.startsWith('image/'));
+    if (files.length === 0) return;
+    e.preventDefault();
+    try {
+      for (const f of files) {
+        await insertImageFile(f);
+      }
+    } catch (err) {
+      console.error('Drop image error:', err);
+    }
+  };
 
   // Document-level selectionchange listener
   useEffect(() => {
@@ -234,18 +343,70 @@ export default function RichEditor({
     }
   };
 
-  // Insert Inline Image
+  // Insert Inline Image (automatically fetches Alt text from uploaded file name)
   const handleInlineImage = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
     try {
-      const base64 = await compressImage(file, 1200, 1200, 0.75);
-      restoreSelection();
-      execCommand('insertImage', base64);
+      for (const file of files) {
+        await insertImageFile(file);
+      }
     } catch (err) {
       console.error('Image insert error:', err);
     } finally {
       e.target.value = '';
+    }
+  };
+
+  // Update individual inline image Alt text directly
+  const handleUpdateInlineAlt = (index, newAlt) => {
+    if (!editorRef.current) return;
+    const imgs = editorRef.current.querySelectorAll('img');
+    const target = imgs?.[index];
+    if (!target) return;
+    target.setAttribute('alt', newAlt);
+    if (onChange) {
+      onChange(editorRef.current.innerHTML);
+    }
+    syncInlineImages();
+  };
+
+  // Auto-fill any inline images that are missing Alt text from filename / nearest heading / article title
+  const handleAutoFillMissingAlts = () => {
+    if (!editorRef.current) return;
+    const imgs = Array.from(editorRef.current.querySelectorAll('img'));
+    let updated = false;
+    imgs.forEach((img, idx) => {
+      if ((img.getAttribute('alt') || '').trim()) return;
+      let resolved = filenameToAltText(img.getAttribute('src') || '');
+      if (!resolved && idx > 0) {
+        let anchor = img.closest('p') || img;
+        let next = anchor.nextElementSibling;
+        for (let i = 0; i < 3 && next; i++, next = next.nextElementSibling) {
+          if (/^H[1-6]$/.test(next.tagName)) {
+            resolved = next.textContent?.trim() || '';
+            if (resolved) break;
+          }
+        }
+        if (!resolved) {
+          let prev = anchor.previousElementSibling;
+          for (let i = 0; i < 4 && prev; i++, prev = prev.previousElementSibling) {
+            if (/^H[1-6]$/.test(prev.tagName)) {
+              resolved = prev.textContent?.trim() || '';
+              if (resolved) break;
+            }
+          }
+        }
+      }
+      if (!resolved) resolved = fallbackAlt || '';
+      if (resolved) {
+        img.setAttribute('alt', resolved);
+        updated = true;
+      }
+    });
+    if (updated) {
+      if (onChange) onChange(editorRef.current.innerHTML);
+      syncInlineImages();
     }
   };
 
@@ -595,6 +756,7 @@ export default function RichEditor({
           }
         }}
         onPaste={handlePaste}
+        onDrop={handleDrop}
         onKeyUp={detectSelection}
         onMouseUp={detectSelection}
         onClick={detectSelection}
@@ -613,9 +775,77 @@ export default function RichEditor({
           </span>
         </div>
         <div className="text-[10px] text-[#A09095] hidden sm:block">
-          Select any text to see or change its heading level & font size
+          Uploading or dropping images automatically sets Alt text from the image file name
         </div>
       </div>
+
+      {/* ─── Inline Article Images Alt Text Inspector ─── */}
+      {inlineImages.length > 0 && (
+        <div className="p-3.5 sm:p-4 bg-[#FDF2F5]/65 border-t border-[#F7D6DF] space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ImageIcon className="w-3.5 h-3.5 text-[#9E3F5C]" />
+              <span className="text-xs font-bold text-[#2B2225]">
+                Article Images &amp; Alt Text ({inlineImages.length})
+              </span>
+              <span className="text-[10px] text-[#76646A] hidden sm:inline">
+                (Auto-fetched from filename on upload; editable below)
+              </span>
+            </div>
+            {inlineImages.some(img => !img.alt.trim()) && (
+              <button
+                type="button"
+                onClick={handleAutoFillMissingAlts}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#9E3F5C] hover:bg-[#7C2F47] text-white text-[10px] font-bold transition-colors cursor-pointer shadow-xs"
+              >
+                <Wand2 className="w-3 h-3" />
+                Auto-fill Missing Alt
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+            {inlineImages.map((img) => {
+              const hasAlt = Boolean(img.alt.trim());
+              return (
+                <div
+                  key={`${img.index}-${img.src.slice(0, 32)}`}
+                  className="flex items-center gap-2.5 p-2 rounded-xl bg-white border border-[#F7D6DF]"
+                >
+                  <img
+                    src={img.src}
+                    alt={img.alt || `Article image ${img.index + 1}`}
+                    className="w-10 h-10 rounded-lg object-cover border border-[#F7D6DF] flex-shrink-0 bg-[#FDF2F5]"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-[10px] font-bold text-[#5A4B50]">
+                        Inline Image #{img.index + 1}
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
+                          hasAlt
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {hasAlt ? 'Alt OK' : 'Missing Alt'}
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      value={img.alt}
+                      onChange={(e) => handleUpdateInlineAlt(img.index, e.target.value)}
+                      placeholder="Enter SEO alt text for this image..."
+                      className="w-full px-2.5 py-1 rounded-lg border border-[#F7D6DF] bg-[#FFF9F5] text-xs text-[#2B2225] placeholder:text-[#A09095] focus:outline-none focus:border-[#9E3F5C]"
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

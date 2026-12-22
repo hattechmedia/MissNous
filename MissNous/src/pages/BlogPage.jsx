@@ -4,7 +4,7 @@ import { BLOG_POSTS } from '../data/blogPosts';
 import NewsletterSection from '../components/NewsletterSection';
 import api from '../services/api';
 import DOMPurify from 'dompurify';
-import { cleanBlogHtml } from '../utils/blogHtmlCleaner';
+import { cleanBlogHtml, filenameToAltText } from '../utils/blogHtmlCleaner';
 
 export default function BlogPage({
   blogs = [],
@@ -151,11 +151,24 @@ export default function BlogPage({
     );
   }, [blogSlug, blogList, activePostFromParent, fetchedPost]);
 
+  const selectedCoverAlt = useMemo(() => {
+    if (!selectedPost) return '';
+    return (
+      (selectedPost.coverImageAlt || '').trim() ||
+      filenameToAltText(selectedPost.coverImage) ||
+      selectedPost.title ||
+      ''
+    );
+  }, [selectedPost]);
+
   const cleanedArticleHtml = useMemo(() => {
     if (!selectedPost?.content) return '';
     if (Array.isArray(selectedPost.content)) return '';
-    return cleanBlogHtml(selectedPost.content);
-  }, [selectedPost]);
+    return cleanBlogHtml(selectedPost.content, {
+      fallbackAlt: selectedCoverAlt,
+      autoFillMissingAlt: true
+    });
+  }, [selectedPost, selectedCoverAlt]);
 
   const handleOpenPost = (post) => {
     if (onSelectPost) {
@@ -295,7 +308,7 @@ export default function BlogPage({
         <div className="relative w-full min-h-[380px] sm:min-h-[440px] lg:min-h-[520px] flex items-end overflow-hidden bg-[#2B2225]">
           <img
             src={selectedPost.coverImage || '/gpt-8.jpeg'}
-            alt={selectedPost.coverImageAlt || selectedPost.title}
+            alt={selectedCoverAlt}
             className="absolute inset-0 w-full h-full object-cover object-center opacity-65"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#2B2225]/95 via-[#2B2225]/50 to-[#2B2225]/30"></div>
@@ -348,7 +361,9 @@ export default function BlogPage({
           ) : (
             <div
               className="blog-article-content"
-              dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(cleanedArticleHtml) }}
+              dangerouslySetInnerHTML={{
+                __html: DOMPurify.sanitize(cleanedArticleHtml, { ADD_ATTR: ['alt', 'title'] })
+              }}
             />
           )}
 
@@ -494,7 +509,7 @@ export default function BlogPage({
                     <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#2B2225]">
                       <img
                         src={post.coverImage || '/gpt-8.jpeg'}
-                        alt={post.coverImageAlt || post.title}
+                        alt={(post.coverImageAlt || '').trim() || filenameToAltText(post.coverImage) || post.title}
                         className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-700"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-[#2B2225]/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>

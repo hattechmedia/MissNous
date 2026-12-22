@@ -7,6 +7,7 @@ const Inquiry = require('../models/Inquiry');
 const Blog = require('../models/Blog');
 const BlogCategory = require('../models/BlogCategory');
 const { protect, adminOnly } = require('../middleware/auth');
+const { enrichBlogDocument } = require('../utils/blogAltEnricher');
 const router = express.Router();
 
 // GET /api/admin/bootstrap - Ultra-fast aggregated overview for the admin panel
@@ -29,7 +30,7 @@ router.get('/bootstrap', protect, adminOnly, async (req, res) => {
       orders: orders || [],
       users: users || [],
       inquiries: inquiries || [],
-      blogs: blogs || [],
+      blogs: Array.isArray(blogs) ? blogs.map(enrichBlogDocument) : [],
       blogCategories: blogCategories || []
     });
   } catch (err) {

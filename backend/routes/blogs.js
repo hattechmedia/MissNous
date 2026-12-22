@@ -2,6 +2,7 @@ const express = require('express');
 const Blog = require('../models/Blog');
 const BlogCategory = require('../models/BlogCategory');
 const { protect, adminOnly } = require('../middleware/auth');
+const { filenameToAltText, enrichBlogImagesAlt, enrichBlogDocument } = require('../utils/blogAltEnricher');
 const router = express.Router();
 
 // Helper to auto-generate slug
@@ -102,8 +103,8 @@ router.get('/', async (req, res) => {
         { categorySlug: slugify(req.query.category) }
       ];
     }
-    const blogs = await Blog.find(filter).sort({ createdAt: -1 });
-    res.json(blogs);
+    const blogs = await Blog.find(filter).sort({ createdAt: -1 }).lean();
+    res.json(blogs.map(enrichBlogDocument));
   } catch (err) {
     console.error('Fetch blogs error:', err);
     res.status(500).json({ message: 'Failed to fetch blogs.' });
@@ -116,15 +117,15 @@ router.get('/:slugOrId', async (req, res) => {
     const { slugOrId } = req.params;
     let blog = null;
     if (slugOrId.match(/^[0-9a-fA-F]{24}$/)) {
-      blog = await Blog.findById(slugOrId);
+      blog = await Blog.findById(slugOrId).lean();
     }
     if (!blog) {
-      blog = await Blog.findOne({ slug: slugOrId.toLowerCase() });
+      blog = await Blog.findOne({ slug: slugOrId.toLowerCase() }).lean();
     }
     if (!blog) {
       return res.status(404).json({ message: 'Blog article not found.' });
     }
-    res.json(blog);
+    res.json(enrichBlogDocument(blog));
   } catch (err) {
     console.error('Get single blog error:', err);
     res.status(500).json({ message: 'Failed to fetch blog article.' });
@@ -178,13 +179,19 @@ router.post('/', protect, adminOnly, async (req, res) => {
       finalReadTime = `${mins} min read`;
     }
 
+    const finalCoverImage = coverImage || '/gpt-8.jpeg';
+    const finalCoverAlt =
+      (coverImageAlt || '').trim() ||
+      filenameToAltText(finalCoverImage) ||
+      title.trim();
+
     const blog = await Blog.create({
       title: title.trim(),
       slug: finalSlug,
       excerpt: (excerpt || '').trim(),
-      content: content.trim(),
-      coverImage: coverImage || '/gpt-8.jpeg',
-      coverImageAlt: (coverImageAlt || '').trim(),
+      content: enrichBlogImagesAlt(content.trim(), finalCoverAlt),
+      coverImage: finalCoverImage,
+      coverImageAlt: finalCoverAlt,
       category: (category || 'Wellness').trim(),
       categorySlug: categorySlug ? slugify(categorySlug) : slugify(category || 'Wellness'),
       tags: Array.isArray(tags) ? tags : (tags ? [tags] : []),
@@ -246,9 +253,19 @@ router.put('/:id', protect, adminOnly, async (req, res) => {
     const updateData = {};
     if (title !== undefined) updateData.title = title.trim();
     if (excerpt !== undefined) updateData.excerpt = excerpt.trim();
-    if (content !== undefined) updateData.content = content.trim();
     if (coverImage !== undefined) updateData.coverImage = coverImage;
     if (coverImageAlt !== undefined) updateData.coverImageAlt = coverImageAlt.trim();
+    if (content !== undefined) {
+      const existingMeta = (!coverImageAlt && !title)
+        ? await Blog.findById(id).select('title coverImage coverImageAlt').lean()
+        : null;
+      const altFallback =
+        (coverImageAlt || '').trim() ||
+        existingMeta?.coverImageAlt ||
+        filenameToAltText(coverImage || existingMeta?.coverImage || '') ||
+        (title || existingMeta?.title || '').trim();
+      updateData.content = enrichBlogImagesAlt(content.trim(), altFallback);
+    }
     if (category !== undefined) {
       updateData.category = category.trim();
       updateData.categorySlug = categorySlug ? slugify(categorySlug) : slugify(category);
@@ -280,12 +297,12 @@ router.put('/:id', protect, adminOnly, async (req, res) => {
       updateData.slug = slugify(title);
     }
 
-    const blog = await Blog.findByIdAndUpdate(id, updateData, { new: true, runValidators: true });
+    const blog = await Blog.findByIdAndUpdate(id, updateData, { new: true, runValidators: true }).lean();
     if (!blog) {
       return res.status(404).json({ message: 'Blog article not found.' });
     }
 
-    res.json(blog);
+    res.json(enrichBlogDocument(blog));
   } catch (err) {
     console.error('Update blog error:', err.message);
     res.status(500).json({ message: 'Failed to update blog.' });
