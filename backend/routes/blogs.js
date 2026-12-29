@@ -90,7 +90,51 @@ router.delete('/categories/:id', protect, adminOnly, async (req, res) => {
   }
 });
 
-// GET /api/blogs - Public: get all blogs (optionally filter by status or admin)
+// GET /api/blogs/sitemap.xml - Dynamic XML sitemap for all published indexable blogs
+router.get('/sitemap.xml', async (req, res) => {
+  try {
+    const blogs = await Blog.find({ status: 'Published' })
+      .select('slug robots date updatedAt createdAt')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const indexable = blogs.filter(
+      (b) => b.slug && !String(b.robots || '').toLowerCase().includes('noindex')
+    );
+
+    const escapeXml = (str = '') =>
+      String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+
+    const latestDate = indexable[0]?.updatedAt || indexable[0]?.date || indexable[0]?.createdAt || new Date();
+    const toIso = (d) => {
+      const parsed = new Date(d);
+      return isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
+    };
+
+    const urls = [
+      `  <url>\n    <loc>https://missnous.com/blog/</loc>\n    <lastmod>${toIso(latestDate)}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.8</priority>\n  </url>`,
+      ...indexable.map(
+        (b) =>
+          `  <url>\n    <loc>https://missnous.com/blog/${escapeXml(b.slug)}/</loc>\n    <lastmod>${toIso(b.updatedAt || b.date || b.createdAt)}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.7</priority>\n  </url>`
+      )
+    ];
+
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>`;
+    res.set('Content-Type', 'application/xml; charset=utf-8');
+    res.set('Cache-Control', 'public, max-age=300, s-maxage=600');
+    res.send(xml);
+  } catch (err) {
+    console.error('Blog sitemap error:', err);
+    res.status(500).send('Failed to generate blog sitemap.');
+  }
+});
+
+// GET /api/blogs - Public: get all blogs (optionally filter by status, category, or summary)
 router.get('/', async (req, res) => {
   try {
     const filter = {};
@@ -103,7 +147,11 @@ router.get('/', async (req, res) => {
         { categorySlug: slugify(req.query.category) }
       ];
     }
-    const blogs = await Blog.find(filter).sort({ createdAt: -1 }).lean();
+    const query = Blog.find(filter).sort({ createdAt: -1 });
+    if (req.query.summary === 'true') {
+      query.select('-content');
+    }
+    const blogs = await query.lean();
     res.json(blogs.map(enrichBlogDocument));
   } catch (err) {
     console.error('Fetch blogs error:', err);

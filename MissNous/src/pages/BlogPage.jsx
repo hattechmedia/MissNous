@@ -17,8 +17,9 @@ export default function BlogPage({
   onNavigate
 }) {
   const [heroLoaded, setHeroLoaded] = useState(false);
-  const [loadingSingle, setLoadingSingle] = useState(false);
+  const [loadingSingle, setLoadingSingle] = useState(() => Boolean(blogSlug));
   const [fetchedPost, setFetchedPost] = useState(null);
+  const [notFoundSlug, setNotFoundSlug] = useState(null);
 
   // Local blogs list synchronized with props, API & storage
   const [blogList, setBlogList] = useState(() => {
@@ -47,14 +48,14 @@ export default function BlogPage({
     }
   }, [blogs]);
 
-  // Fetch blogs on mount & listen to BroadcastChannel + localStorage
+  // Fetch lightweight blog summaries for listing view & listen to BroadcastChannel + localStorage
   useEffect(() => {
     const fetchBlogsFromApi = async () => {
       try {
-        const data = await api.get('/blogs');
+        const data = await api.get('/blogs?summary=true');
         if (Array.isArray(data)) {
           setBlogList(data);
-          localStorage.setItem('missnous_published_blogs', JSON.stringify(data));
+          try { localStorage.setItem('missnous_published_blogs', JSON.stringify(data)); } catch (e) {}
         }
       } catch (err) {
         try {
@@ -69,7 +70,10 @@ export default function BlogPage({
       }
     };
 
-    fetchBlogsFromApi();
+    // On deep-linked article pages, prioritize the single article fetch instead of the list payload
+    if (!blogSlug) {
+      fetchBlogsFromApi();
+    }
 
     let bc;
     if ('BroadcastChannel' in window) {
@@ -98,38 +102,51 @@ export default function BlogPage({
       if (bc) bc.close();
       window.removeEventListener('storage', handleStorageChange);
     };
-  }, []);
+  }, [blogSlug]);
 
   // Fetch single post directly if deep-linked by URL slug
   useEffect(() => {
     if (!blogSlug) {
       setFetchedPost(null);
+      setNotFoundSlug(null);
       setLoadingSingle(false);
       return;
     }
 
     const norm = blogSlug.toLowerCase().replace(/\/+$/, '');
-    const inList = blogList.find(b => b.slug && b.slug.toLowerCase() === norm);
-    if (inList && inList.content) {
+    const inList = blogList.find(b => b.slug && b.slug.toLowerCase() === norm && b.content);
+    if (inList) {
       setFetchedPost(inList);
+      setNotFoundSlug(null);
       setLoadingSingle(false);
       return;
     }
     if (activePostFromParent && activePostFromParent.slug?.toLowerCase() === norm && activePostFromParent.content) {
       setFetchedPost(activePostFromParent);
+      setNotFoundSlug(null);
       setLoadingSingle(false);
       return;
     }
 
     let cancelled = false;
     setLoadingSingle(true);
+    setNotFoundSlug(null);
     api.get(`/blogs/${encodeURIComponent(norm)}`)
       .then((data) => {
-        if (!cancelled && data && data.slug) {
-          setFetchedPost(data);
+        if (!cancelled) {
+          if (data && data.slug) {
+            setFetchedPost(data);
+            setNotFoundSlug(null);
+          } else {
+            setNotFoundSlug(norm);
+          }
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!cancelled) {
+          setNotFoundSlug(norm);
+        }
+      })
       .finally(() => {
         if (!cancelled) setLoadingSingle(false);
       });
@@ -140,14 +157,23 @@ export default function BlogPage({
   // Filter only Published posts
   const publishedPosts = blogList.filter(p => p.status !== 'Draft');
 
-  // Resolve active single post when URL is /blog/<slug>/
+  // Resolve active single post when URL is /blog/<slug>/ (prefer entries that include full content)
   const selectedPost = useMemo(() => {
     if (!blogSlug) return null;
     const norm = blogSlug.toLowerCase().replace(/\/+$/, '');
+    const fromParent =
+      activePostFromParent && activePostFromParent.slug?.toLowerCase() === norm
+        ? activePostFromParent
+        : null;
+    const fromFetched =
+      fetchedPost && fetchedPost.slug?.toLowerCase() === norm ? fetchedPost : null;
+    const fromList = blogList.find(b => b.slug && b.slug.toLowerCase() === norm) || null;
+
     return (
-      blogList.find(b => b.slug && b.slug.toLowerCase() === norm) ||
-      (activePostFromParent && activePostFromParent.slug?.toLowerCase() === norm ? activePostFromParent : null) ||
-      (fetchedPost && fetchedPost.slug?.toLowerCase() === norm ? fetchedPost : null)
+      (fromFetched && fromFetched.content ? fromFetched : null) ||
+      (fromParent && fromParent.content ? fromParent : null) ||
+      (fromList && fromList.content ? fromList : null) ||
+      null
     );
   }, [blogSlug, blogList, activePostFromParent, fetchedPost]);
 
@@ -247,8 +273,11 @@ export default function BlogPage({
     });
   };
 
-  // Loading state for deep-linked blog URL
-  if (blogSlug && !selectedPost && loadingSingle) {
+  // Normalized current slug for loading/not-found gating
+  const normalizedSlug = blogSlug ? blogSlug.toLowerCase().replace(/\/+$/, '') : null;
+
+  // Loading state for deep-linked blog URL (never flash "Article Not Found" before API confirms 404)
+  if (blogSlug && !selectedPost && (loadingSingle || notFoundSlug !== normalizedSlug)) {
     return (
       <div className="min-h-screen bg-[#FDF2F5] pt-36 pb-20 px-4">
         <div className="max-w-3xl mx-auto space-y-6 animate-pulse">
@@ -265,8 +294,8 @@ export default function BlogPage({
     );
   }
 
-  // Not found state if blog slug does not match any post
-  if (blogSlug && !selectedPost && !loadingSingle) {
+  // Not found state only after API confirms the slug does not exist
+  if (blogSlug && !selectedPost && notFoundSlug === normalizedSlug) {
     return (
       <div className="min-h-screen bg-[#FDF2F5] pt-36 pb-20 px-4 flex items-center justify-center">
         <div className="max-w-lg w-full text-center p-8 sm:p-10 rounded-3xl bg-white border border-[#F7D6DF] shadow-luxury space-y-4">

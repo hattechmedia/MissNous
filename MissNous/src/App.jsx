@@ -215,13 +215,13 @@ export default function App() {
   const [isWishlistOpen, setIsWishlistOpen] = useState(false);
   const [isCartOpen, setIsCartOpen] = useState(false);
 
-  // Fetch products, categories & blogs from API on mount
+  // Fetch products, categories & lightweight blog summaries from API on mount
   const fetchPublicData = useCallback(async () => {
     try {
       const [prods, cats, blgs] = await Promise.all([
         api.get('/products').catch(() => []),
         api.get('/categories').catch(() => []),
-        api.get('/blogs').catch(() => null)
+        api.get('/blogs?summary=true').catch(() => null)
       ]);
       if (Array.isArray(prods) && prods.length > 0) {
         setProducts(prods);
@@ -233,7 +233,7 @@ export default function App() {
       }
       if (Array.isArray(blgs)) {
         setBlogs(blgs);
-        localStorage.setItem('missnous_published_blogs', JSON.stringify(blgs));
+        try { localStorage.setItem('missnous_published_blogs', JSON.stringify(blgs)); } catch (e) {}
       }
     } catch (err) {
       console.error('Failed to load data:', err.message);
